@@ -77,11 +77,12 @@ const ru = {
     "• <i>2 яйца и тост</i>\n" +
     "• <i>гирос в пите</i>\n\n" +
     "Я посчитаю КБЖУ и запишу в сегодняшний день. Под каждой записью есть кнопки «Изменить» и «Удалить».\n\n" +
-    "/today — что съедено сегодня\n" +
+    "/today — что съедено сегодня; нажми на приём, чтобы изменить или удалить\n" +
     "/week — итоги недели\n" +
     "/profile — изменить профиль и норму\n" +
     "/products — сохранённые продукты и блюда\n\n" +
-    "Другая марка или свой вес штуки: под записью нажми «Изменить» и выбери продукт.\n" +
+    "Другая марка или свой вес штуки: под записью нажми «Изменить» → «🏷 КБЖУ» или сразу напиши КБЖУ рядом: " +
+    "<i>творожный сыр 120г, 116 ккал Б 6 Ж 7 У 5 на 100г</i>\n" +
     "Своё блюдо: под записью из нескольких продуктов нажми «💾 Сохранить как блюдо» или напиши " +
     "<i>запомни блюдо мой коктейль: 30г протеина, 300мл молока, банан</i>",
   needProfile: "Сначала заполни профиль: /profile",
@@ -95,6 +96,8 @@ const ru = {
   info: "Справка · не записано",
   edited: (meal: string) => `${meal} исправлен`,
   deleted: "Удалено",
+  alreadyDeleted: "Эта запись уже удалена",
+  toDay: "← К дню",
   total: "Итого",
   btnEdit: "Изменить",
   btnDelete: "Удалить",
@@ -109,7 +112,12 @@ const ru = {
   btnChangeSource: "Сменить источник",
   savedMark: "по сохранённым данным",
   btnSaveDish: "💾 Сохранить как блюдо",
-  fixByText: "✏️ Исправить текстом",
+  fixByText: "✏️ Изменить вес или продукты",
+  btnItemValues: (label: string) => `🏷 КБЖУ · ${label}`,
+  valuesSeparately:
+    "Здесь меняются только вес и продукты: <i>курица 250г</i>, <i>убери огурец</i>, <i>добавь соус 20г</i>.\n" +
+    "КБЖУ продукта меняется отдельно — нажми на него:",
+  valuesAfterEdit: "КБЖУ продукта меняется отдельно — нажми на него:",
   pickItem: "Выбери продукт",
   askProductInfo: (label: string) =>
     `<b>${label}</b> — напиши значения с упаковки или вес штуки, как удобно:\n` +
@@ -179,6 +187,29 @@ const ru = {
   weekAverage: (avg: string, good: number, logged: number) => `В среднем ${avg} ккал в день · в норме ${good} из ${logged} дн.`,
   legend: "🔵 сильно меньше нормы · 🟡 чуть больше · 🔴 сильно больше",
 
+  // the admin's hidden /stats; nobody else sees these
+  stats: {
+    title: (days: number) => `📊 <b>За ${days} дней</b>`,
+    messages: (n: number) => `${n} сообщ.`,
+    actions: "Кнопки и команды",
+    unused: "Не пользовался",
+    problems: (n: number) => `⚠️ <b>Проблемы</b> (${n})`,
+    before: "до этого",
+    none: "Пока ничего не записано.",
+    names: {
+      log: "записал еду", info: "справка", edit_last: "правка", weight: "вес", save_product: "запомнил продукт",
+      save_recipe: "запомнил блюдо", recipe: "рецепт", other: "не по теме",
+      "pending:product_info": "ответ на 🏷", "pending:recipe_name": "название блюда", "pending:recipe_servings": "порции рецепта",
+      "meal:edit": "Изменить", "meal:del": "Удалить", "meal:back": "← Назад", "meal:fix": "Изменить вес или продукты",
+      mi: "🏷 КБЖУ", dv: "приём из /today", "dv:d": "Удалить из /today", "dv:e": "Изменить из /today", "dv:day": "← К дню",
+      "pd:save": "сохранить на будущее", "pd:skip": "только в этой записи", rc: "сохранить как блюдо", alt: "сменить источник",
+      "alt:s": "сменить источник", "draft:log": "записать справку", "pr:del": "удалить продукт",
+      pf: "профиль", rs: "выбрал порции рецепта", rl: "записал из рецепта",
+      not_understood: "не понял", edit_missed: "не нашёл, что править", nothing_to_edit: "нечего править",
+      values_hint: "КБЖУ в правке → 🏷", label_unread: "не разобрал КБЖУ", failed: "сбой распознавания", error: "ошибка бота",
+      limit: "упёрся в лимит",
+    } as Record<string, string>,
+  },
   commands: { today: "Сегодня", week: "Неделя", profile: "Профиль и норма", products: "Сохранённые продукты и блюда", help: "Как пользоваться" },
 };
 
@@ -253,11 +284,12 @@ const en: Dict = {
     "• <i>2 eggs and a toast</i>\n" +
     "• <i>gyros pita</i>\n\n" +
     "I'll count the calories and macros and add them to today. Every entry has Edit and Delete buttons.\n\n" +
-    "/today — what you've eaten today\n" +
+    "/today — what you've eaten today; tap a meal to edit or delete it\n" +
     "/week — your week so far\n" +
     "/profile — change your profile and target\n" +
     "/products — saved products and dishes\n\n" +
-    "Another brand or your own piece weight: tap Edit under an entry and pick the product.\n" +
+    "Another brand or your own piece weight: tap Edit → «🏷 Macros» under an entry, or type the values right away: " +
+    "<i>cream cheese 120g, 116 kcal P 6 F 7 C 5 per 100g</i>\n" +
     "Your own dish: under an entry of several products tap “💾 Save as a dish”, or write " +
     "<i>remember dish my shake: 30g protein, 300ml milk, banana</i>",
   needProfile: "Fill in your profile first: /profile",
@@ -271,6 +303,8 @@ const en: Dict = {
   info: "Just checking · not logged",
   edited: (meal) => `${meal} updated`,
   deleted: "Deleted",
+  alreadyDeleted: "This entry is already deleted",
+  toDay: "← Back to the day",
   total: "Total",
   btnEdit: "Edit",
   btnDelete: "Delete",
@@ -285,7 +319,12 @@ const en: Dict = {
   btnChangeSource: "Change the source",
   savedMark: "by your saved data",
   btnSaveDish: "💾 Save as a dish",
-  fixByText: "✏️ Fix in words",
+  fixByText: "✏️ Change weights or foods",
+  btnItemValues: (label) => `🏷 Macros · ${label}`,
+  valuesSeparately:
+    "This changes only weights and foods: <i>chicken 250g</i>, <i>remove the cucumber</i>, <i>add sauce 20g</i>.\n" +
+    "A food's own macros are changed separately — tap it:",
+  valuesAfterEdit: "A food's own macros are changed separately — tap it:",
   pickItem: "Pick a product",
   askProductInfo: (label) =>
     `<b>${label}</b> — type the values from the package or the weight of one piece, any way you like:\n` +
@@ -355,6 +394,28 @@ const en: Dict = {
   weekAverage: (avg, good, logged) => `Average ${avg} kcal a day · ${good} of ${logged} days on target`,
   legend: "🔵 well under · 🟡 a bit over · 🔴 well over",
 
+  stats: {
+    title: (days) => `📊 <b>Last ${days} days</b>`,
+    messages: (n) => `${n} msgs`,
+    actions: "Buttons and commands",
+    unused: "Never used",
+    problems: (n) => `⚠️ <b>Problems</b> (${n})`,
+    before: "before",
+    none: "Nothing recorded yet.",
+    names: {
+      log: "logged food", info: "lookup", edit_last: "edit", weight: "weight", save_product: "saved a product",
+      save_recipe: "saved a dish", recipe: "recipe", other: "off topic",
+      "pending:product_info": "answer to 🏷", "pending:recipe_name": "dish name", "pending:recipe_servings": "recipe servings",
+      "meal:edit": "Edit", "meal:del": "Delete", "meal:back": "← Back", "meal:fix": "Change weights or foods",
+      mi: "🏷 Macros", dv: "meal from /today", "dv:d": "Delete from /today", "dv:e": "Edit from /today", "dv:day": "← Back to the day",
+      "pd:save": "save for the future", "pd:skip": "only this entry", rc: "save as a dish", alt: "change source",
+      "alt:s": "change source", "draft:log": "log a lookup", "pr:del": "delete a product",
+      pf: "profile", rs: "picked recipe servings", rl: "logged from a recipe",
+      not_understood: "not understood", edit_missed: "edit target not found", nothing_to_edit: "nothing to edit",
+      values_hint: "macros in an edit → 🏷", label_unread: "macros not read", failed: "recognition failed", error: "bot error",
+      limit: "hit a limit",
+    },
+  },
   commands: { today: "Today", week: "Week", profile: "Profile and target", products: "Saved products and dishes", help: "How to use" },
 };
 

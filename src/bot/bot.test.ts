@@ -9,7 +9,9 @@ import type { ParsedItem, ParseResult } from "../core/types";
 import { bunSql } from "../local/bun-sql";
 import { createBot } from "./app";
 import { migrate } from "./sql";
-import { createStore, personalSource } from "./store";
+import { createStore, type Meal, type MealItem, personalSource } from "./store";
+import { mealButton } from "./format";
+import { buttonName } from "./stats";
 import { sharesWord } from "../core/text";
 
 const ADMIN = 1;
@@ -32,6 +34,22 @@ const SCRIPT: Record<string, ParseResult> = {
   "сколько в банане?": parse({ intent: "info", items: [item({ label: "Банан", name_en: "banana", search: ["bananas raw"], grams: 120, grams_estimated: true })] }),
   "вес 79,5": parse({ intent: "weight", weight_kg: 79.5 }),
   "напиши стих": parse({ intent: "other" }),
+  "бжу 10/22/2": parse({ intent: "other" }),
+  // label values typed with the food, and as an edit of the last entry
+  "творожный сыр 120г, 116 ккал Б 6 Ж 7 У 5 на 100г": parse({
+    items: [item({ label: "Творожный сыр", name_en: "cream cheese", search: ["cream cheese"], grams: 120, label_text: "116 ккал Б 6 Ж 7 У 5 на 100г" })],
+  }),
+  "творожный сыр 100г, на упаковке 1 состав": parse({
+    items: [item({ label: "Творожный сыр", name_en: "cream cheese", search: ["cream cheese"], grams: 100, label_text: "на упаковке 1 состав" })],
+  }),
+  "а у творожного сыра белки 10 жиры 22 углеводы 2": parse({
+    intent: "edit_last", edits: [{ action: "values", target: "творожного сыра", grams: null, item_index: null }],
+  }),
+  "добавь банан 120г, а у сыра Б 10 Ж 22 У 2": parse({
+    intent: "edit_last",
+    edits: [{ action: "add", target: null, grams: null, item_index: 0 }, { action: "values", target: "сыра", grams: null, item_index: null }],
+    items: [item({ label: "Банан", name_en: "banana", search: ["bananas raw"], grams: 120 })],
+  }),
 };
 
 // ---- own products: what the parser returns for each message ----
@@ -110,6 +128,8 @@ const PRODUCT_SCRIPT: Record<string, Record<string, unknown>> = {
   "for: Творог\nв 100 г: 120 ккал Б 20 Ж 5 У 3": { basis: "per100", kcal: 120, protein: 20, fat: 5, carbs: 3 },
   "for: Творог\nв 100 г: 120 ккал Б 20 Ж 5 У 30": { basis: "per100", kcal: 120, protein: 20, fat: 5, carbs: 30 },
   "for: Творог\nне знаю": {},
+  "for: Творожный сыр\n116 ккал Б 6 Ж 7 У 5 на 100г": { basis: "per100", kcal: 116, protein: 6, fat: 7, carbs: 5 },
+  "for: Творожный сыр\nна упаковке 1 состав": {},
   // the model once invented "60 g" here; the reader must drop it because 60 is not in the text
   "for: Яйцо\nяйцко 6 белкоу": { name: "Яйцо", name_en: "egg", unit_key: "piece", unit_grams: 60 },
   "for: Яйцо\nяйцо 6 белка": { name: "Яйцо", name_en: "egg", basis: "per_unit", protein: 6, unit_key: "piece", typical_unit_grams: 50 },
@@ -430,6 +450,43 @@ describe("food", () => {
     expect((db.query("SELECT count(*) AS n FROM meals").get() as { n: number }).n).toBe(before + 1);
   });
 
+  describe("label values typed with the food", () => {
+    test("count right away and ask to save, in one message", async () => {
+      const out = await say(FRIEND, "творожный сыр 120г, 116 ккал Б 6 Ж 7 У 5 на 100г");
+      expect(out).toHaveLength(1);
+      const card = out[0];
+      expect(card.text).toContain("записан</b>");
+      expect(card.text).toContain("<code>139 ккал"); // 120 g × 116, not the database value
+      expect(card.text).toContain("<b>Сохранить это для «Творожный сыр» на будущее?</b>");
+      const [save, skip] = buttons(card);
+      expect(save).toMatch(/^pd:save:\d+$/);
+      await tap(FRIEND, skip);
+    });
+
+    test("values the reader cannot use: the entry is logged by the database as usual", async () => {
+      const card = last(await say(FRIEND, "творожный сыр 100г, на упаковке 1 состав"));
+      expect(card.text).toContain("записан</b>");
+      expect(card.text).not.toContain("Сохранить это");
+      expect(buttons(card)[0]).toMatch(/^meal:edit:\d+$/);
+    });
+
+    test("values for a food already logged point to its 🏷 button", async () => {
+      const out = await say(FRIEND, "а у творожного сыра белки 10 жиры 22 углеводы 2");
+      expect(out).toHaveLength(1);
+      expect(out[0].text).toContain("КБЖУ продукта меняется отдельно");
+      expect(buttons(out[0])[0]).toMatch(/^mi:\d+:0:x$/);
+    });
+
+    test("an edit with values: the edit is applied, then 🏷 for the values", async () => {
+      const out = await say(FRIEND, "добавь банан 120г, а у сыра Б 10 Ж 22 У 2");
+      expect(out).toHaveLength(2);
+      expect(out[0].text).toContain("исправлен</b>");
+      expect(out[0].text).toContain("<b>Банан</b>");
+      expect(out[1].text).toBe("КБЖУ продукта меняется отдельно — нажми на него:");
+      expect(out[1].reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["🏷 КБЖУ · Творожный сыр", "🏷 КБЖУ · Банан"]);
+    });
+  });
+
   test("someone else cannot delete my meal", async () => {
     await tap(ADMIN, `meal:del:${mealId}`);
     expect(db.query("SELECT id FROM meals WHERE id = ?").get(mealId)).not.toBeNull();
@@ -464,6 +521,69 @@ describe("food", () => {
     expect(week).not.toContain("🍕");
   });
 
+  describe("day screen: /today opens and deletes meals in place", () => {
+    let id = 0;
+    let day = "";
+    const answered = () => sent.filter((s) => s.method === "answerCallbackQuery").map((s) => (s as { text?: string }).text);
+
+    test("a button per meal under /today", async () => {
+      const info = last(await say(FRIEND, "сколько в банане?"));
+      id = Number(buttons(last(await tap(FRIEND, buttons(info)[0])))[0].split(":")[2]);
+      day = (db.query("SELECT day FROM meals WHERE id = ?").get(id) as { day: string }).day;
+      const today = last(await say(FRIEND, "/today"));
+      const button = today.reply_markup!.inline_keyboard.flat().find((b) => b.callback_data === `dv:${id}:${day}`);
+      expect(button?.text).toMatch(/^(🍳|🍲|🍝|🌙) \d\d:\d\d Банан · \d+$/);
+    });
+
+    test("a meal opens as its card in the same message", async () => {
+      const card = last(await tap(FRIEND, `dv:${id}:${day}`));
+      expect(card.method).toBe("editMessageText");
+      expect(card.text).toContain("<b>Банан</b>");
+      expect(buttons(card)).toEqual([`dv:e:${id}:${day}`, `dv:d:${id}:${day}`, `dv:day:${day}`]);
+      expect(card.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["Изменить", "Удалить", "← К дню"]);
+    });
+
+    test("«Изменить» keeps the way back to the day", async () => {
+      const menu = last(await tap(FRIEND, `dv:e:${id}:${day}`));
+      expect(buttons(menu)).toEqual([`mi:${id}:0:${day}`, `meal:fix:${id}:${day}`, `dv:${id}:${day}`]);
+      const fix = (await tap(FRIEND, `meal:fix:${id}:${day}`)).find((s) => s.method === "editMessageReplyMarkup");
+      expect(buttons(fix)).toEqual([`dv:e:${id}:${day}`, `dv:d:${id}:${day}`, `dv:day:${day}`]);
+      db.run("UPDATE users SET pending_edit_meal = NULL WHERE id = ?", [FRIEND]); // the fix itself is tested elsewhere
+    });
+
+    test("«← К дню» shows the day again", async () => {
+      const back = last(await tap(FRIEND, `dv:day:${day}`));
+      expect(back.method).toBe("editMessageText");
+      expect(back.text).toContain("Приёмы пищи");
+      expect(buttons(back)).toContain(`dv:${id}:${day}`);
+    });
+
+    test("someone else's button does nothing to my meal", async () => {
+      await tap(ADMIN, `dv:d:${id}:${day}`);
+      expect(db.query("SELECT id FROM meals WHERE id = ?").get(id)).not.toBeNull();
+    });
+
+    test("«Удалить» deletes and returns to the updated day", async () => {
+      const out = await tap(FRIEND, `dv:d:${id}:${day}`);
+      expect(db.query("SELECT id FROM meals WHERE id = ?").get(id)).toBeNull();
+      expect(answered()).toEqual(["Удалено"]);
+      expect(last(out).method).toBe("editMessageText");
+      expect(buttons(last(out))).not.toContain(`dv:${id}:${day}`);
+    });
+
+    test("a stale button of a deleted meal just refreshes the day", async () => {
+      const out = await tap(FRIEND, `dv:${id}:${day}`);
+      expect(answered()).toEqual(["Эта запись уже удалена"]);
+      expect(last(out).text).toContain("Приёмы пищи");
+    });
+  });
+
+  test("long meal names are cut on the button, time and kcal stay", () => {
+    const items = [{ label: "Куриная грудка, сырая" }, { label: "Орзо, сухое" }] as MealItem[];
+    const text = mealButton("ru", { items, total: { kcal: 610 }, time: "13:15" } as Meal & { time: string });
+    expect(text).toBe("🍲 13:15 Куриная грудка, сырая… · 610");
+  });
+
   describe("own products", () => {
     const store = () => createStore(bunSql(db));
     const products = () => db.query("SELECT name, kind, per100, units, state FROM products WHERE user_id = ? ORDER BY id").all(FRIEND) as {
@@ -479,6 +599,21 @@ describe("food", () => {
       const menu = last(await tap(FRIEND, `meal:edit:${tvorogMeal}`));
       expect(menu.method).toBe("editMessageReplyMarkup");
       expect(buttons(menu)).toEqual([`mi:${tvorogMeal}:0`, `meal:fix:${tvorogMeal}`, `meal:back:${tvorogMeal}`]);
+      expect(menu.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["🏷 КБЖУ · Творог", "✏️ Изменить вес или продукты", "← Назад"]);
+    });
+
+    test("macros typed into «Изменить вес или продукты» point to the 🏷 button", async () => {
+      await tap(FRIEND, `meal:fix:${tvorogMeal}`);
+      const hint = last(await say(FRIEND, "бжу 10/22/2")); // the parser sees no edit in it
+      expect(hint.text).toContain("Здесь меняются только вес и продукты");
+      expect(hint.text).toContain("КБЖУ продукта меняется отдельно");
+      expect(buttons(hint)).toEqual([`mi:${tvorogMeal}:0:x`]);
+      expect((db.query("SELECT pending_edit_meal AS p FROM users WHERE id = ?").get(FRIEND) as { p: number | null }).p).toBeNull();
+      // the hint's buttons go away once a product is picked
+      const picked = await tap(FRIEND, `mi:${tvorogMeal}:0:x`);
+      expect(buttons(picked.find((s) => s.method === "editMessageReplyMarkup"))).toEqual([]);
+      expect(last(picked).text).toContain("<b>Творог</b> — напиши значения с упаковки");
+      db.run("UPDATE users SET pending_input = NULL WHERE id = ?", [FRIEND]);
     });
 
     test("label values for one product: applied to this entry, «Только сейчас» saves nothing", async () => {
@@ -721,5 +856,37 @@ describe("food", () => {
     const before = llmCalls;
     expect(last(await say(FRIEND, "напиши стих")).text).toContain("лимит в 1000 сообщений");
     expect(llmCalls).toBe(before);
+  });
+});
+
+describe("the admin's hidden /stats", () => {
+  test("for anyone else /stats is an unknown command and is nowhere in /help", async () => {
+    const help = last(await say(FRIEND, "/help")).text;
+    expect(help).not.toContain("/stats");
+    expect(last(await say(FRIEND, "/stats")).text).toBe(last(await say(FRIEND, "/whatever")).text);
+  });
+
+  test("the admin sees what each user did, and problems with the message and the steps before it", async () => {
+    const stats = last(await say(ADMIN, "/stats")).text!;
+    expect(stats).toContain("📊 <b>За 7 дней</b>");
+    expect(stats).toMatch(/<b>User2<\/b>: \d+ сообщ\. — записал еду \d+/);
+    expect(stats).toMatch(/Кнопки и команды: .*Удалить из \/today 1/);
+    expect(stats).toMatch(/• User2 · \d\d\.\d\d, \d\d:\d\d · не понял: «напиши стих»/);
+    expect(stats).toMatch(/КБЖУ в правке → 🏷: «бжу 10\/22\/2»\n {3}<i>до этого: .*Изменить вес или продукты/);
+    expect(stats).toMatch(/упёрся в лимит: «напиши стих»/);
+    // only problems keep the text: a plain food message is not stored
+    const texts = db.query("SELECT kind, text FROM events WHERE text IS NOT NULL").all() as { kind: string }[];
+    expect(texts.every((e) => e.kind === "problem")).toBe(true);
+  });
+
+  test("its own call is not counted", () => {
+    expect(db.query("SELECT count(*) AS n FROM events WHERE name = '/stats' AND user_id = ?").get(ADMIN)).toEqual({ n: 0 });
+  });
+
+  test("button names lose ids, days and flags", () => {
+    expect(buttonName("meal:del:12")).toBe("meal:del");
+    expect(buttonName("dv:12:2026-11-06")).toBe("dv");
+    expect(buttonName("mi:12:0:x")).toBe("mi");
+    expect(buttonName("pf:edit:goal")).toBe("pf");
   });
 });

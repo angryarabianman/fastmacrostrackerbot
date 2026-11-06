@@ -15,7 +15,8 @@ function refersTo(target: string, item: MealItem): boolean {
   return targetKeys.some((k) => itemKeys.has(k));
 }
 
-function findIndex(items: MealItem[], target: string | null): number {
+/** The item a target names; with no target, the only item. -1 when none fits. */
+export function findIndex(items: MealItem[], target: string | null): number {
   if (target === null) return items.length === 1 ? 0 : -1;
   return items.findIndex((i) => refersTo(target, i));
 }
@@ -45,6 +46,7 @@ export function applyEdits(current: MealItem[], edits: EditOp[], newItems: MealI
   };
 
   for (const e of edits) {
+    if (e.action === "values") continue; // not an edit: the bot points to the item's 🏷 button
     if (e.action === "add") {
       const n = newItem(e);
       if (n) { items.push(n); applied++; }

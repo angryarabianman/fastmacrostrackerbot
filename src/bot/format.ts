@@ -215,6 +215,16 @@ export function todayView(
   return lines.join("\n");
 }
 
+/** Longer names are cut so time and kcal stay visible on a narrow phone screen. */
+const MEAL_BUTTON_NAMES = 24;
+
+/** A meal's button under /today: "🍲 13:15 Курица, орзо · 610". Buttons are plain text, no HTML. */
+export function mealButton(lang: Lang, meal: Meal & { time: string }): string {
+  const names = meal.items.map((i) => i.label).join(", ");
+  const short = names.length > MEAL_BUTTON_NAMES ? `${names.slice(0, MEAL_BUTTON_NAMES - 1).replace(/[\s,]+$/, "")}…` : names;
+  return `${mealOf(meal.time).icon} ${meal.time} ${short} · ${num(lang, meal.total.kcal)}`;
+}
+
 /** Short weekday + day of month: "Пн 2" / "Mon 2". */
 export function shortDay(lang: Lang, day: string): string {
   return `${dayTitle(lang, day, { weekday: "short" })} ${Number(day.slice(8))}`;

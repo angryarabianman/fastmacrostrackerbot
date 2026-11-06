@@ -6,7 +6,7 @@ import { FOOD_STATES } from "./types";
 const ITEM_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["original", "label", "name_en", "search", "state", "grams", "grams_estimated", "count", "unit", "dish", "saved_dish"],
+  required: ["original", "label", "name_en", "search", "state", "grams", "grams_estimated", "count", "unit", "dish", "saved_dish", "label_text"],
   properties: {
     original: { type: "string" },
     label: { type: "string" },
@@ -19,6 +19,7 @@ const ITEM_SCHEMA = {
     unit: { type: ["string", "null"], enum: [...UNIT_KEYS, null] },
     dish: { type: ["string", "null"] },
     saved_dish: { type: ["string", "null"] },
+    label_text: { type: ["string", "null"] },
   },
 };
 
@@ -40,7 +41,7 @@ export const PARSE_SCHEMA = {
         additionalProperties: false,
         required: ["action", "target", "grams", "item_index"],
         properties: {
-          action: { type: "string", enum: ["set_grams", "remove", "replace", "add"] },
+          action: { type: "string", enum: ["set_grams", "remove", "replace", "add", "values"] },
           target: { type: ["string", "null"] },
           grams: { type: ["number", "null"] },
           item_index: { type: ["integer", "null"] },
@@ -68,6 +69,7 @@ Reply with JSON only, matching the schema.
   pack or scoop ("запомни: творог Простоквашино 5% — 120 ккал Б 20 Ж 5 У 3 на 100 г", "мои яйца по 60 г",
   "пачка моего творога 180 г", "remember: my protein scoop is 33 g"). items = []; product_name = the product as the user
   calls it, capitalized, in the user's language ("Творог Простоквашино 5%", "Яйцо", "Протеин").
+  Food the user ate, with label values written next to it and no request to remember, is "log" (see label_text).
 - "save_recipe": the user asks to remember a dish made of several foods under a name ("запомни блюдо мой коктейль: 30г протеина,
   300мл молока, банан", "сохрани рецепт борщ: …, вышло 3 кг"). items = its ingredients; product_name = the dish name;
   total_grams = weight of the finished dish if given, else null.
@@ -119,39 +121,48 @@ Reply with JSON only, matching the schema.
   or decompose into main ingredients with typical weights; put the dish name in "dish" for every ingredient. If the user gives the
   total weight of a dish, split it across ingredients. Otherwise dish is null.
 - saved_dish: null, unless the item is one of the user's saved dishes listed at the end of this prompt.
+- label_text: the user's own nutrition values for THIS food (from its package or label: kcal, protein, fat, carbs, per 100 g,
+  per piece or per pack), copied word for word from the message, e.g. "на 100г 250 ккал Б 12 Ж 18 У 9". null when the user
+  wrote none. Fat percent in a name ("творог 5%", "milk 2%") is not label values. The values never change grams.
 
 ## edits (only for "edit_last", otherwise [])
 - change amount: {"action":"set_grams","target":"<user's words for the food>","grams":250,"item_index":null}
 - remove food: {"action":"remove","target":"огурец","grams":null,"item_index":null}
 - replace food: {"action":"replace","target":"орзо","grams":null,"item_index":0} — the new food is items[0]
 - add forgotten food: {"action":"add","target":null,"grams":null,"item_index":0} — the new food is items[0]
+- own label values for a food already in the entry ("у сыра Б 10 Ж 20", "там 300 ккал на 100 г"):
+  {"action":"values","target":"сыр","grams":null,"item_index":null}. A message with only such values for the last entry
+  is "edit_last" with this edit.
 - target is null when the user does not name the food ("actually it was 300g").
 
 ## examples
 "200г сырой курицы + орзо 50г в сыром виде" →
 {"intent":"log","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"edits":[],"items":[
- {"original":"200г сырой курицы","label":"Куриная грудка, сырая","name_en":"chicken breast","search":["chicken breast raw","chicken raw"],"state":"raw","grams":200,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null},
- {"original":"орзо 50г в сыром виде","label":"Орзо, сухое","name_en":"orzo pasta","search":["orzo dry","pasta dry"],"state":"dry","grams":50,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null}]}
+ {"original":"200г сырой курицы","label":"Куриная грудка, сырая","name_en":"chicken breast","search":["chicken breast raw","chicken raw"],"state":"raw","grams":200,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null},
+ {"original":"орзо 50г в сыром виде","label":"Орзо, сухое","name_en":"orzo pasta","search":["orzo dry","pasta dry"],"state":"dry","grams":50,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null}]}
 "а сколько в 2 яйцах?" →
 {"intent":"info","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"edits":[],"items":[
- {"original":"2 яйцах","label":"Яйцо","name_en":"egg","search":["egg whole raw","egg whole"],"state":"unknown","grams":100,"grams_estimated":true,"count":2,"unit":"piece","dish":null,"saved_dish":null}]}
+ {"original":"2 яйцах","label":"Яйцо","name_en":"egg","search":["egg whole raw","egg whole"],"state":"unknown","grams":100,"grams_estimated":true,"count":2,"unit":"piece","dish":null,"saved_dish":null,"label_text":null}]}
 "курица была 250 а не 200" → {"intent":"edit_last","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"items":[],"edits":[{"action":"set_grams","target":"курица","grams":250,"item_index":null}]}
 "не рис а гречка" → {"intent":"edit_last","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"edits":[{"action":"replace","target":"рис","grams":null,"item_index":0}],"items":[
- {"original":"гречка","label":"Гречка","name_en":"buckwheat","search":["buckwheat groats","buckwheat"],"state":"unknown","grams":100,"grams_estimated":true,"count":null,"unit":null,"dish":null,"saved_dish":null}]}
+ {"original":"гречка","label":"Гречка","name_en":"buckwheat","search":["buckwheat groats","buckwheat"],"state":"unknown","grams":100,"grams_estimated":true,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null}]}
 "забыл добавить соус 20г" → {"intent":"edit_last","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"edits":[{"action":"add","target":null,"grams":null,"item_index":0}],"items":[
- {"original":"соус 20г","label":"Соус","name_en":"sauce","search":["sauce"],"state":"unknown","grams":20,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null}]}
+ {"original":"соус 20г","label":"Соус","name_en":"sauce","search":["sauce"],"state":"unknown","grams":20,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null}]}
+"съел йогурт 150г, на банке 95 ккал Б 4 Ж 3 У 13 на 100 г" → {"intent":"log","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"edits":[],"items":[
+ {"original":"йогурт 150г","label":"Йогурт","name_en":"yogurt","search":["yogurt","yogurt plain"],"state":"unknown","grams":150,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":"95 ккал Б 4 Ж 3 У 13 на 100 г"}]}
+"и у хлеба там 250 ккал на 100г" → {"intent":"edit_last","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"items":[],"edits":[{"action":"values","target":"хлеб","grams":null,"item_index":null}]}
 "вес 81.3" → {"intent":"weight","weight_kg":81.3,"product_name":null,"total_grams":null,"servings":null,"items":[],"edits":[]}
 "мой коктейль" → {"intent":"log","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"edits":[],"items":[
- {"original":"мой коктейль","label":"Мой коктейль","name_en":"protein shake","search":["protein shake"],"state":"unknown","grams":400,"grams_estimated":true,"count":1,"unit":"serving","dish":null,"saved_dish":null}]}
+ {"original":"мой коктейль","label":"Мой коктейль","name_en":"protein shake","search":["protein shake"],"state":"unknown","grams":400,"grams_estimated":true,"count":1,"unit":"serving","dish":null,"saved_dish":null,"label_text":null}]}
 "запомни: творог Савушкин 2% — 100 ккал Б 18 на 100г, пачка 180г" → {"intent":"save_product","weight_kg":null,"product_name":"Творог Савушкин 2%","total_grams":null,"servings":null,"items":[],"edits":[]}
 "запомни блюдо мой коктейль: 30г протеина и 300мл молока" → {"intent":"save_recipe","weight_kg":null,"product_name":"Мой коктейль","total_grams":null,"servings":null,"edits":[],"items":[
- {"original":"30г протеина","label":"Протеин","name_en":"whey protein powder","search":["whey protein powder"],"state":"unknown","grams":30,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null},
- {"original":"300мл молока","label":"Молоко","name_en":"milk","search":["milk"],"state":"unknown","grams":300,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null}]}
+ {"original":"30г протеина","label":"Протеин","name_en":"whey protein powder","search":["whey protein powder"],"state":"unknown","grams":30,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null},
+ {"original":"300мл молока","label":"Молоко","name_en":"milk","search":["milk"],"state":"unknown","grams":300,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null}]}
 "Сырники\nТворог 500 г\n2 яйца\nМука 4 ст.л.\nСоль, ваниль\nОбжарить на масле" → {"intent":"recipe","weight_kg":null,"product_name":"Сырники","total_grams":null,"servings":null,"edits":[],"items":[
- {"original":"Творог 500 г","label":"Творог","name_en":"cottage cheese","search":["cottage cheese"],"state":"unknown","grams":500,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null},
- {"original":"2 яйца","label":"Яйцо","name_en":"egg","search":["egg whole raw"],"state":"raw","grams":100,"grams_estimated":true,"count":2,"unit":"piece","dish":null,"saved_dish":null},
- {"original":"Мука 4 ст.л.","label":"Мука пшеничная","name_en":"wheat flour","search":["wheat flour white"],"state":"unknown","grams":40,"grams_estimated":true,"count":null,"unit":null,"dish":null,"saved_dish":null},
- {"original":"Соль, ваниль","label":"Специи","name_en":"spices","search":["spices"],"state":"unknown","grams":3,"grams_estimated":true,"count":null,"unit":null,"dish":null,"saved_dish":null}]}
+ {"original":"Творог 500 г","label":"Творог","name_en":"cottage cheese","search":["cottage cheese"],"state":"unknown","grams":500,"grams_estimated":false,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null},
+ {"original":"2 яйца","label":"Яйцо","name_en":"egg","search":["egg whole raw"],"state":"raw","grams":100,"grams_estimated":true,"count":2,"unit":"piece","dish":null,"saved_dish":null,"label_text":null},
+ {"original":"Мука 4 ст.л.","label":"Мука пшеничная","name_en":"wheat flour","search":["wheat flour white"],"state":"unknown","grams":40,"grams_estimated":true,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null},
+ {"original":"Соль, ваниль","label":"Специи","name_en":"spices","search":["spices"],"state":"unknown","grams":3,"grams_estimated":true,"count":null,"unit":null,"dish":null,"saved_dish":null,"label_text":null}]}
 "напиши стих про Рим" → {"intent":"other","weight_kg":null,"product_name":null,"total_grams":null,"servings":null,"items":[],"edits":[]}`;
 
 // ---------- step 2: pick a DB entry per item ----------

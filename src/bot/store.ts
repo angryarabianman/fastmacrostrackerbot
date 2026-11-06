@@ -18,6 +18,16 @@ export interface Onboarding {
   intro?: boolean;
 }
 
+export interface StatEvent {
+  id: number;
+  user_id: number;
+  at: number;
+  kind: "cmd" | "btn" | "msg" | "problem";
+  name: string;
+  /** the user's message, only for problems */
+  text: string | null;
+}
+
 export interface User {
   id: number;
   username: string | null;
@@ -328,6 +338,17 @@ export function createStore(sql: Sql) {
       );
       await sql.run("INSERT INTO recent_calls (user_id, ts) VALUES (?, ?)", userId, now);
       await sql.run("DELETE FROM recent_calls WHERE ts < ?", now - 3600_000);
+    },
+
+    // ---- usage statistics ----
+    async addEvent(e: Omit<StatEvent, "id">) {
+      await sql.run("INSERT INTO events (user_id, at, kind, name, text) VALUES (?, ?, ?, ?, ?)", e.user_id, e.at, e.kind, e.name, e.text);
+    },
+    async eventsSince(at: number) {
+      return sql.all<StatEvent>("SELECT * FROM events WHERE at >= ? ORDER BY id", at);
+    },
+    async pruneEvents(before: number) {
+      await sql.run("DELETE FROM events WHERE at < ?", before);
     },
 
     // ---- food lookup ----

@@ -7,7 +7,8 @@ quoted data — what users type («гречка 200г») and exact UI strings (�
 User-facing texts live in `src/bot/i18n.ts` (ru + en).
 
 Status (2026-11-06): the bot runs locally on the owner's machine with long polling. Done: recognition, onboarding and
-norms, today/week views, own products and dishes, pasted recipes, European food tables. Next: photo input (barcode →
+norms, today/week views (meals open and delete from /today), own products and dishes, label values typed with the
+food, pasted recipes, European food tables, usage stats for the admin (hidden `/stats`). Next: photo input (barcode →
 Open Food Facts, else reading the label with a vision model; 10 photos a day), deploy to Cloudflare Workers + D1,
 then a Telegram Mini App.
 
@@ -20,7 +21,7 @@ bunx tsc --noEmit -p .          # type check
 bun run bot                     # the bot (needs .env); the OWNER runs it in their terminal — see "Never" below
 bun run try "гречка 200г"       # one phrase through the pipeline (one model call pair)
 bun run try --search "chicken breast raw"   # database search only, no model
-bun run eval                    # 68 phrases on the free model, $0
+bun run eval                    # 73 phrases on the free model, $0
 bun run eval --cases chicken-orzo,recipe-cinnabon      # a subset
 bun run eval:saved              # saved products and dishes with typos, free
 bun run eval:labels             # reading label values from casual text, free
@@ -37,7 +38,8 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
     model specs `model@reasoning#mode`, fallback chains `a+b`; `products.ts` — own products, units, dishes, dry→cooked;
     `product-info.ts` — label values from free text; `food-repo.ts` — search ranking; `text.ts` — loose word matching.
 - `src/bot/` — the Telegram bot (grammY): `app.ts` handlers, `format.ts` message layout, `i18n.ts` texts (ru + en),
-  `store.ts` data access, `sql.ts` schema and migrations, `onboarding.ts`, `edits.ts` («курица была 250»).
+  `store.ts` data access, `sql.ts` schema and migrations, `onboarding.ts`, `edits.ts` («курица была 250»),
+  `stats.ts` the admin's `/stats` (hidden: never in the command menu or /help; message text is kept only for problems).
 - `src/local/` — running on this machine: bun:sqlite adapter, `bot-local.ts`, `refresh-foods.ts`.
 - `scripts/build-food-db.ts` — builds `data/foods.sqlite`; `scripts/try.ts`.
 - `eval/` — model evals: `cases.json` (phrases with expected results), `score.ts`, `run.ts`, `saved-run.ts`,
@@ -76,7 +78,7 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
 
 ## Money
 
-- Budget: about $1 a month for the whole bot. Total OpenRouter spend so far: ~$2.02 (mostly model comparisons).
+- Budget: about $1 a month for the whole bot. Total OpenRouter spend so far: ~$2.15 (mostly model comparisons).
 - **Ask the owner before any run that can cost money**, with the expected cost; afterwards report the actual spend from
   `https://openrouter.ai/api/v1/key` (`data.usage`), not the sum of `usage.cost` — failed requests are billed too.
 - The free model allows 1 000 requests a day for the whole account, shared with the running bot. A full `bun run eval`

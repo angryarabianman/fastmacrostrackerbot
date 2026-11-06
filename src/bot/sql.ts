@@ -74,6 +74,17 @@ CREATE TABLE IF NOT EXISTS products (
   UNIQUE (user_id, name_norm)
 );
 -- values from "Изменить" waiting for "Запомнить как мой" / "Только сейчас"
+-- what users do, for the admin's /stats: commands, buttons, how messages were understood, problems.
+-- Message text is kept only for problems, so the admin can see what went wrong. Pruned after 60 days.
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  kind TEXT NOT NULL,                    -- cmd | btn | msg | problem
+  name TEXT NOT NULL,                    -- "/today", "meal:del", an intent, or a problem such as "not_understood"
+  text TEXT
+);
+CREATE INDEX IF NOT EXISTS events_at ON events(at);
 CREATE TABLE IF NOT EXISTS product_drafts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,

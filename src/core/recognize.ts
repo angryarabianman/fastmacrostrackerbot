@@ -355,6 +355,8 @@ function sanitize(r: ParseResult, warnings: string[]): ParseResult {
         unit: UNIT_KEYS.includes(i.unit as never) ? i.unit : null,
         dish: typeof i.dish === "string" && i.dish ? i.dish : null,
         saved_dish: typeof i.saved_dish === "string" && i.saved_dish.trim() ? i.saved_dish.trim() : null,
+        // values need a number; a bare "на упаковке" is not something the label reader can use
+        label_text: typeof i.label_text === "string" && /\d/.test(i.label_text) ? i.label_text.trim() : null,
       };
     });
   const w = Number(r?.weight_kg);

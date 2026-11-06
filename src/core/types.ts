@@ -37,10 +37,13 @@ export interface ParsedItem {
   dish: string | null;
   /** the user's saved dish this item is, by its exact saved name (the parser sees the names) */
   saved_dish?: string | null;
+  /** the user's own label values for this food, word for word ("на 100г 250 ккал Б 12"); read by the label reader */
+  label_text?: string | null;
 }
 
 export interface EditOp {
-  action: "set_grams" | "remove" | "replace" | "add";
+  /** "values": own label values for a food already logged; they are changed with its 🏷 button, not by an edit */
+  action: "set_grams" | "remove" | "replace" | "add" | "values";
   target: string | null;
   grams: number | null;
   item_index: number | null;

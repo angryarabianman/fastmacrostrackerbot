@@ -10,6 +10,8 @@ export interface ExpectedItem {
   /** counted amount the parser must report: "2 яйца" → 2 × piece */
   count?: number;
   unit?: string;
+  /** true: the parser must copy the user's label values for this food; false: it must not invent any */
+  label_text?: boolean;
 }
 
 export interface Case {
@@ -88,6 +90,9 @@ export function score(c: Case, r: Recognition | null, error?: string): CaseScore
     const p = r.items[idx].parsed;
     if (exp.count !== undefined && p.count !== exp.count) failures.push(`${label(r.items[idx])}: count ${p.count}, want ${exp.count}`);
     if (exp.unit !== undefined && p.unit !== exp.unit) failures.push(`${label(r.items[idx])}: unit ${p.unit}, want ${exp.unit}`);
+    if (exp.label_text !== undefined && Boolean(p.label_text) !== exp.label_text) {
+      failures.push(`${label(r.items[idx])}: label_text ${JSON.stringify(p.label_text ?? null)}, want ${exp.label_text ? "the values" : "null"}`);
+    }
   }
   if (c.items && !c.allow_extra) {
     r.items.forEach((it, i) => {

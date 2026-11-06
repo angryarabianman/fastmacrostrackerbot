@@ -183,3 +183,29 @@ describe("saved product veto", () => {
     expect(rerank(["butter"], hits).map((h) => h.source)).toEqual(["cofid", "ciqual", "usda"]);
   });
 });
+
+describe("label values in a food message", () => {
+  const foods = sqliteFoodRepo();
+  /** Parses into one yogurt with `label_text`, then picks the first database candidate. */
+  const llm = (label_text: string): LlmClient => ({
+    model: "scripted",
+    async json<T>(req: { step: string; user: string }) {
+      const usage = { step: req.step as "parse", promptTokens: 0, completionTokens: 0, cost: 0, latencyMs: 0 };
+      if (req.step === "parse") {
+        const items = [item({ label: "Йогурт", name_en: "yogurt", grams: 150, label_text })];
+        return { data: { intent: "log", items, weight_kg: null, edits: [], product_name: null, total_grams: null } as T, usage };
+      }
+      const { items } = JSON.parse(req.user) as { items: { candidates: { id: string }[] }[] };
+      const db = items[0].candidates[0]?.id ?? null;
+      const picks = [{ index: 0, food_id: db, own_id: null, db_food_id: db, est_kcal: null, est_protein: null, est_fat: null, est_carbs: null, est_fiber: null }];
+      return { data: { picks } as T, usage };
+    },
+  });
+
+  test("kept word for word when they have a number, dropped when they do not", async () => {
+    const withValues = await recognize("йогурт 150г", { llm: llm(" 95 ккал Б 4 на 100 г "), foods });
+    expect(withValues.items[0].parsed.label_text).toBe("95 ккал Б 4 на 100 г");
+    const without = await recognize("йогурт 150г", { llm: llm("с упаковки"), foods });
+    expect(without.items[0].parsed.label_text).toBeNull();
+  });
+});
