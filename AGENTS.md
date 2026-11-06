@@ -117,4 +117,4 @@ The repository belongs to the owner's personal account: commits are made as `ang
 (set in this repository's `.git/config`). The remote is `git@github.com:angryarabianman/fastmacrostrackerbot.git`: the default SSH
 key of this machine signs in as `angryarabianman`. The machine's global git identity and the `gh` CLI login are the owner's
 WORK account — never use `gh` for this repository, never change the local identity, never push to another remote.
-Commit or push only when the owner asks.
+Commit or push only when the owner asks. Commit messages are in English.
