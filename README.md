@@ -49,7 +49,7 @@ source tables once). The bot picks up the new database at its next start.
 ## Checking the model
 
 ```bash
-bun run eval                                          # 66 phrases with expected answers, free model, $0
+bun run eval                                          # 68 phrases with expected answers, free model, $0
 bun run eval --cases buckwheat-plate,recipe-cinnabon  # a subset by id from eval/cases.json
 bun run eval:saved                                    # saved products and dishes, with typos
 bun run eval:labels                                   # package values in casual text

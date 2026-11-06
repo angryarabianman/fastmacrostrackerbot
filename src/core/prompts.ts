@@ -100,9 +100,11 @@ Reply with JSON only, matching the schema.
   ["milk semi-skimmed", "milk 2% fat"] for 1.5–2.5% milk. When state is "unknown", put no state word in the queries.
 - state: as the food was WEIGHED/described. "в сыром виде"/"сухой" for grains and pasta → "dry"; "сырой" for meat/fish → "raw";
   "варёный" → "boiled"; "запечённый"/"baked" → "baked"; "жареный" → "fried"; "на гриле" → "grilled"; generic "готовый"/"cooked" → "cooked".
-  Grains, groats, rice, pasta, oats, couscous, bulgur, quinoa and dried legumes WITH a weight the user wrote and no state
-  word are "dry": people weigh them dry before cooking ("гречка 200г", "рис 80г", "200g pasta" → "dry"). Without a written
-  weight (a plate, a portion, no amount) they are "unknown" with a cooked portion estimated.
+  Foods that are cooked at home are weighed BEFORE cooking, so with a weight the user wrote and no state word:
+  grains, groats, rice, pasta, oats, couscous, bulgur, quinoa, dried legumes → "dry" ("гречка 200г", "рис 80г", "200g pasta");
+  meat, poultry, fish, seafood, minced meat → "raw" ("куриная грудка 200г", "фарш 150г", "лосось 150г", "200g chicken").
+  Without a written weight (a plate, a portion, a steak in a restaurant, no amount) they are "unknown" with a cooked
+  portion estimated. Canned fish and ready products keep "unknown".
   Otherwise, if the user did not say it, use "unknown" (also for foods that have only one form: bread, cheese, yogurt, fruit, drinks).
 - grams: edible weight in grams. Use the stated weight ("кг" ×1000, "л"/"ml" of drinks ≈ grams, "0.5" of beer = 500).
   If the amount is in pieces, spoons, cups, slices, a portion, or not given, estimate a typical edible weight and set grams_estimated=true
@@ -189,7 +191,8 @@ Rules:
 - Pick the candidate that is the same food in the same state. State matters a lot: dry pasta/rice/grains ≈ 330–380 kcal/100 g,
   cooked ≈ 90–160; raw meat is ~30–40% lower in kcal than cooked. Never pick a cooked entry for a raw/dry item or the reverse.
 - state "unknown": pick the form in which the food is normally eaten from a plate — cooked for rice, pasta, grains, legumes,
-  meat, fish; as-is for bread, cheese, dairy, fruit, nuts, drinks. (A grain with a written weight comes as "dry", not "unknown".)
+  meat, fish; as-is for bread, cheese, dairy, fruit, nuts, drinks. (Weighed grains come as "dry" and weighed meat or fish
+  as "raw", not "unknown".)
 - Candidate ids show the table: "cofid:" (UK), "ciqual:" (France), "usda:" (USA). The users live in Europe, so when several
   candidates are the same food in the same state, prefer cofid, then ciqual, then usda. Pick USDA only when no European
   candidate fits (e.g. the state or the food itself is missing there).

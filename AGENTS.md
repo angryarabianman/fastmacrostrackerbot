@@ -20,7 +20,7 @@ bunx tsc --noEmit -p .          # type check
 bun run bot                     # the bot (needs .env); the OWNER runs it in their terminal — see "Never" below
 bun run try "гречка 200г"       # one phrase through the pipeline (one model call pair)
 bun run try --search "chicken breast raw"   # database search only, no model
-bun run eval                    # 66 phrases on the free model, $0
+bun run eval                    # 68 phrases on the free model, $0
 bun run eval --cases chicken-orzo,recipe-cinnabon      # a subset
 bun run eval:saved              # saved products and dishes with typos, free
 bun run eval:labels             # reading label values from casual text, free
@@ -54,9 +54,9 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
 
 ## Product rules — agreed with the owner, do not change without asking
 
-- **Weighed grains are dry.** Grains, rice, pasta, oats, legumes with a written weight and no state («гречка 200г») are
-  dry: people weigh before cooking. Without a weight («тарелка гречки») — a cooked portion. Meat and fish without a
-  state are counted cooked for now; the owner has not decided yet whether weighed meat should be raw.
+- **Weighed food is raw.** People weigh before cooking: with a written weight and no state, grains, rice, pasta, oats,
+  legumes are dry («гречка 200г») and meat, poultry, fish, seafood are raw («куриная грудка 200г», «фарш 150г»).
+  Without a weight («тарелка гречки», a steak in a restaurant) — a cooked portion. Canned and ready foods stay as sold.
 - **Food tables:** CoFID (UK) first, then CIQUAL (France), then USDA only for what they lack. CIQUAL's English names are
   translations: the pick step also gets the French original (`fr`). Known traps are renamed in the build script (CIQUAL
   "fresh cream cheese" is fromage blanc = quark; CoFID dry grains get ", dry"). Carbs are stored net of fiber.
