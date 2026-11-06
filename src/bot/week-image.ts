@@ -33,8 +33,9 @@ const PALETTES: Record<Theme, Palette> = {
     bg: "#FFFFFF", text: "#1F1E1B", muted: "#6E6D66", faint: "#B4B2A9", line: "#E7E5DE",
     band: "#DDF1E7", bandText: "#0F6E56",
     bar: { ok: "#1D9E75", low: "#378ADD", over: "#E3A21A", high: "#D85A30", progress: "#B4B2A9" },
+    // solid fills in the bar colours: pale tints were hard to tell apart in a phone's chat preview
     cell: {
-      good: ["#DCF0E6", "#0B5B43"], under: ["#E1EDFA", "#0C447C"], over: ["#FBE4DA", "#8A2E12"], neutral: ["#F1EFE8", "#444441"],
+      good: ["#1D9E75", "#FFFFFF"], under: ["#378ADD", "#FFFFFF"], over: ["#D85A30", "#FFFFFF"], neutral: ["#ECEAE3", "#5F5E5A"],
     },
   },
   dark: {
@@ -42,7 +43,7 @@ const PALETTES: Record<Theme, Palette> = {
     band: "#173A2E", bandText: "#7FD6B4",
     bar: { ok: "#2BB386", low: "#4A98E8", over: "#E8B03E", high: "#E8693F", progress: "#6B6A64" },
     cell: {
-      good: ["#133D30", "#A6E6CF"], under: ["#14314F", "#B5D4F4"], over: ["#4A2216", "#F5C4B3"], neutral: ["#2A2B2E", "#C9C8C1"],
+      good: ["#1F9A72", "#FFFFFF"], under: ["#3A86D6", "#FFFFFF"], over: ["#D9603A", "#FFFFFF"], neutral: ["#2E3034", "#B4B2A9"],
     },
   },
 };
@@ -79,11 +80,14 @@ function text(x: number, y: number, s: string, o: TextOpts) {
   return `<text x="${f1(x)}" y="${f1(y)}" font-size="${o.size}" font-weight="${o.weight ?? 400}" fill="${o.fill}" text-anchor="${o.anchor ?? "start"}"${halo}>${esc(s)}</text>`;
 }
 
-/** A bar with rounded top corners and a square base. */
-function bar(x: number, top: number, w: number, fill: string) {
-  const r = Math.min(6, (CHART_BOTTOM - top) / 2, w / 2);
-  return `<path d="M${f1(x)} ${CHART_BOTTOM}V${f1(top + r)}Q${f1(x)} ${f1(top)} ${f1(x + r)} ${f1(top)}H${f1(x + w - r)}Q${f1(x + w)} ${f1(top)} ${f1(x + w)} ${f1(top + r)}V${CHART_BOTTOM}Z" fill="${fill}"/>`;
+/** A bar from `bottom` up to `top`, with rounded top corners and a square base. */
+function bar(x: number, top: number, w: number, fill: string, bottom = CHART_BOTTOM) {
+  const r = Math.min(6, (bottom - top) / 2, w / 2);
+  return `<path d="M${f1(x)} ${f1(bottom)}V${f1(top + r)}Q${f1(x)} ${f1(top)} ${f1(x + r)} ${f1(top)}H${f1(x + w - r)}Q${f1(x + w)} ${f1(top)} ${f1(x + w)} ${f1(top + r)}V${f1(bottom)}Z" fill="${fill}"/>`;
 }
+
+/** Gap between the norm part of a bar and the surplus on top of it, in the background colour. */
+const SPLIT_GAP = 3;
 
 /** Protein above its target is fine for gym-goers; fat and carbs are flagged both ways. Today is never "under" yet. */
 export function macroState(index: number, value: number, target: number, finished: boolean): CellState {
@@ -155,7 +159,15 @@ export function weekSvg(d: WeekData, theme: Theme): string {
 
   const logged = (i: number) => week.days[i].status !== "future" && week.days[i].eaten > 0;
   week.days.forEach((day, i) => {
-    if (logged(i)) out.push(bar(cx(i) - BAR_W / 2, y(day.eaten), BAR_W, p.bar[day.status as BarStatus]));
+    if (!logged(i)) return;
+    const x = cx(i) - BAR_W / 2;
+    const fill = p.bar[day.status as BarStatus];
+    // over the norm: the part up to the norm is green and only the surplus wears the warning colour —
+    // a whole red bar made +600 kcal look like the whole day went wrong
+    if (day.eaten > range.max) {
+      out.push(`<rect x="${f1(x)}" y="${f1(bandTop)}" width="${BAR_W}" height="${f1(CHART_BOTTOM - bandTop)}" fill="${p.bar.ok}"/>`);
+      out.push(bar(x, y(day.eaten), BAR_W, fill, bandTop - SPLIT_GAP));
+    } else out.push(bar(x, y(day.eaten), BAR_W, fill));
   });
   // the top of the norm over the bars, so the part above it reads as the surplus; the values go on top of it
   out.push(`<line x1="${LEFT}" y1="${f1(bandTop)}" x2="${W - PAD}" y2="${f1(bandTop)}" stroke="${p.bandText}" stroke-width="2" stroke-dasharray="6 6" opacity="0.6"/>`);

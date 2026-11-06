@@ -76,7 +76,8 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
   There are no free or cheat days (they were removed on purpose).
 - **Telegram formatting:** HTML only; no `<pre>` (Telegram shows it as a code block with a copy button). Emoji are chosen
   by code only: the meal by time of day 🍳🍲🍝🌙, fixed section icons, day statuses — never per food.
-- **/week is a picture** drawn by code: kcal bars against the norm band, a protein/fat/carbs grid per day (protein above
+- **/week is a picture** drawn by code: kcal bars from zero against the norm band (over the norm, only the surplus on
+  top is coloured; the part up to the norm stays green), a protein/fat/carbs grid per day (protein above
   its target is fine, today is never "short" until it ends). It must read in the chat preview without opening: wider
   than tall (Telegram for Android crops taller photos), no text under 18 of its 600 units (~330 points on a phone).
   The week's surplus in kcal (never in kg), the exact norm, targets, every day and the average go in the caption as
