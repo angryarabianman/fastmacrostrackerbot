@@ -178,11 +178,22 @@ const llm: LlmClient = {
   },
 };
 
-interface Sent { method: string; chat_id?: number; text?: string; reply_markup?: { inline_keyboard: { text: string; callback_data: string }[][] } }
+interface Sent {
+  method: string; chat_id?: number; text?: string; caption?: string; media?: { caption?: string };
+  reply_markup?: { inline_keyboard: { text: string; callback_data: string }[][] };
+}
 const sent: Sent[] = [];
 let updateId = 0;
 let messageId = 100;
 let bot: ReturnType<typeof createBot>;
+// the /week picture: the SVG is kept for checks, the PNG is a stand-in (real rendering is tested in src/local/png.test.ts)
+const svgs: string[] = [];
+let renderFails = false;
+async function renderPng(svg: string) {
+  if (renderFails) throw new Error("renderer is down");
+  svgs.push(svg);
+  return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+}
 let db: Database;
 
 const user = (id: number) => ({ id, is_bot: false, first_name: `User${id}`, username: `u${id}`, language_code: "ru" });
@@ -223,7 +234,7 @@ beforeAll(async () => {
   const sql = bunSql(db);
   await migrate(sql);
   bot = createBot({
-    token: "test", sql, llm, adminId: ADMIN, limits: { perDay: 1000, perMinute: 1000 },
+    token: "test", sql, llm, adminId: ADMIN, limits: { perDay: 1000, perMinute: 1000 }, renderPng,
     botInfo: { id: 42, is_bot: true, first_name: "Test", username: "test_bot", can_join_groups: false, can_read_all_group_messages: false, supports_inline_queries: false, can_connect_to_business: false, has_main_web_app: false } as never,
   });
   bot.api.config.use(async (_prev, method, payload) => {
@@ -509,16 +520,58 @@ describe("food", () => {
     expect(last(await say(FRIEND, "напиши стих")).text).toContain("Я понимаю только еду");
   });
 
-  test("today and week views", async () => {
+  test("today view", async () => {
     const today = last(await say(FRIEND, "/today"));
     expect(today.text).toContain("Банан");
     expect(today.text).toMatch(/Белки — <b>\d+<\/b> из 159 г/); // protein target follows the new weight: 79.5 × 2
     expect(today.text).not.toContain("<pre>"); // Telegram shows <pre> as a code block with a "copy" header
-    const week = last(await say(FRIEND, "/week")).text!;
-    expect(week).toContain("<b>Норма:</b> 2\u00a0000–2\u00a0200 ккал");
-    expect(week).toMatch(/· сегодня — <b>\d+<\/b> ккал\n<i>\s+Б \d+ · Ж \d+ · У \d+<\/i>/);
-    expect(week).not.toContain("<pre>");
-    expect(week).not.toContain("🍕");
+  });
+
+  describe("/week is a picture", () => {
+    const photo = () => sent.find((s) => s.method === "sendPhoto");
+    let day = "";
+
+    test("light by default, with the days as copyable text in the caption", async () => {
+      svgs.length = 0;
+      await say(FRIEND, "/week");
+      const p = photo()!;
+      expect(p.caption).toContain("📆 <b>Неделя · ");
+      // every logged day with its macros, inside a quote that opens on tap
+      expect(p.caption).toContain("🎯 Норма: 2 000–2 200 ккал");
+      expect(p.caption).toMatch(/<blockquote expandable>[^]*· сегодня — [\d ]+ ккал · Б \d+ · Ж \d+ · У \d+/);
+      expect(p.caption!.length).toBeLessThan(1024);
+      expect(svgs[0]).toContain('fill="#FFFFFF"');
+      const [btn] = buttons(p);
+      expect(btn).toMatch(/^wk:theme:dark:\d{4}-\d{2}-\d{2}$/);
+      day = btn.slice(-10);
+      expect(p.reply_markup!.inline_keyboard[0][0].text).toBe("🌙 Тёмная тема");
+    });
+
+    test("the theme button redraws the picture in place and is remembered", async () => {
+      svgs.length = 0;
+      await tap(FRIEND, `wk:theme:dark:${day}`);
+      const edit = sent.find((s) => s.method === "editMessageMedia")!;
+      expect(edit.media!.caption).toContain("<blockquote expandable>");
+      expect(svgs[0]).toContain('fill="#18191C"');
+      expect(buttons(edit)).toEqual([`wk:theme:light:${day}`]);
+
+      svgs.length = 0;
+      await say(FRIEND, "/week");
+      expect(svgs[0]).toContain('fill="#18191C"');
+      expect(photo()!.reply_markup!.inline_keyboard[0][0].text).toBe("☀️ Светлая тема");
+    });
+
+    test("falls back to text when the picture cannot be drawn", async () => {
+      renderFails = true;
+      try {
+        const week = last(await say(FRIEND, "/week")).text!;
+        expect(week).toContain("<b>Норма:</b> 2\u00a0000–2\u00a0200 ккал");
+        expect(week).toMatch(/· сегодня — <b>\d+<\/b> ккал\n<i>\s+Б \d+ · Ж \d+ · У \d+<\/i>/);
+        expect(week).not.toContain("<pre>");
+      } finally {
+        renderFails = false;
+      }
+    });
   });
 
   describe("day screen: /today opens and deletes meals in place", () => {

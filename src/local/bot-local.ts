@@ -8,6 +8,7 @@ import { createBot, setCommands } from "../bot/app";
 import { migrate } from "../bot/sql";
 import { DEFAULT_MODEL, openRouterChain } from "../core/llm";
 import { bunSql } from "./bun-sql";
+import { renderPng } from "./png";
 import { refreshFoods } from "./refresh-foods";
 
 const DATA = join(import.meta.dir, "..", "..", "data");
@@ -47,6 +48,7 @@ const bot = createBot({
   llm: openRouterChain({ apiKey, specs: model }),
   adminId,
   limits: { perDay: Number(process.env.LIMIT_PER_DAY ?? 50), perMinute: Number(process.env.LIMIT_PER_MINUTE ?? 5) },
+  renderPng,
 });
 await setCommands(bot);
 // a webhook (set later for Cloudflare) blocks long polling

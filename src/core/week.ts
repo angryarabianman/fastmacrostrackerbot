@@ -72,3 +72,17 @@ export function weekSummary(args: { today: string; range: Range; eatenByDay: Rec
     average: logged.length ? Math.round(logged.reduce((a, d) => a + d.eaten, 0) / logged.length) : 0,
   };
 }
+
+/**
+ * kcal above (+) or below (−) the norm over the week so far, counted from the nearest edge of the range.
+ * Days without entries are unknown, not zero. Today counts only once it is over the norm: it is not finished yet.
+ */
+export function weekBalance(week: WeekSummary, range: Range, today: string): number {
+  let sum = 0;
+  for (const d of week.days) {
+    if (d.day > today || d.eaten === 0) continue;
+    if (d.eaten > range.max) sum += d.eaten - range.max;
+    else if (d.eaten < range.min && d.day < today) sum += d.eaten - range.min;
+  }
+  return sum;
+}

@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS product_drafts (
 const ADDED_COLUMNS = [
   "ALTER TABLE users ADD COLUMN target TEXT",          // JSON Range set by the user; null = calculated
   "ALTER TABLE users ADD COLUMN pending_input TEXT",   // JSON: what the next text message answers
+  "ALTER TABLE users ADD COLUMN theme TEXT",           // light | dark: the /week picture; null = light
 ];
 
 export async function migrate(sql: Sql) {

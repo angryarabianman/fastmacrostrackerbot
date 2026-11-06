@@ -17,6 +17,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "grammy": "^1.46.0"
   }
 }

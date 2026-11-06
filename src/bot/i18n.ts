@@ -186,6 +186,18 @@ const ru = {
   normLine: (range: string, p: number, f: number, c: number) => `Норма: ${range} ккал · Б ${p} · Ж ${f} · У ${c}`,
   weekAverage: (avg: string, good: number, logged: number) => `В среднем ${avg} ккал в день · в норме ${good} из ${logged} дн.`,
   legend: "🔵 сильно меньше нормы · 🟡 чуть больше · 🔴 сильно больше",
+  // the /week picture and its caption
+  week: {
+    span: (from: string, to: string) => `${from}–${to}`,
+    over: (kcal: string) => `+${kcal} ккал сверх нормы`,
+    under: (kcal: string) => `−${kcal} ккал ниже нормы`,
+    even: "Все дни в норме",
+    empty: "На этой неделе пока нет записей",
+    average: (days: number, kcal: string) =>
+      `В среднем за ${days} ${days % 10 === 1 && days % 100 !== 11 ? "день" : days % 10 >= 2 && days % 10 <= 4 && (days % 100 < 12 || days % 100 > 14) ? "дня" : "дней"}: ${kcal} ккал`,
+    dark: "🌙 Тёмная тема",
+    light: "☀️ Светлая тема",
+  },
 
   // the admin's hidden /stats; nobody else sees these
   stats: {
@@ -206,8 +218,9 @@ const ru = {
       "alt:s": "сменить источник", "draft:log": "записать справку", "pr:del": "удалить продукт",
       pf: "профиль", rs: "выбрал порции рецепта", rl: "записал из рецепта",
       not_understood: "не понял", edit_missed: "не нашёл, что править", nothing_to_edit: "нечего править",
-      values_hint: "КБЖУ в правке → 🏷", label_unread: "не разобрал КБЖУ", failed: "сбой распознавания", error: "ошибка бота",
+      values_hint: "КБЖУ в правке → 🏷", label_unread: "не разобрал КБЖУ", failed: "сбой распознавания", error: "ошибка бота", week_picture: "не нарисовалась /week",
       limit: "упёрся в лимит",
+      "wk:theme:dark": "тёмная тема /week", "wk:theme:light": "светлая тема /week",
     } as Record<string, string>,
   },
   commands: { today: "Сегодня", week: "Неделя", profile: "Профиль и норма", products: "Сохранённые продукты и блюда", help: "Как пользоваться" },
@@ -393,6 +406,16 @@ const en: Dict = {
   normLine: (range, p, f, c) => `Target: ${range} kcal · P ${p} · F ${f} · C ${c}`,
   weekAverage: (avg, good, logged) => `Average ${avg} kcal a day · ${good} of ${logged} days on target`,
   legend: "🔵 well under · 🟡 a bit over · 🔴 well over",
+  week: {
+    span: (from, to) => `${from}–${to}`,
+    over: (kcal) => `+${kcal} kcal over target`,
+    under: (kcal) => `−${kcal} kcal under target`,
+    even: "Every day on target",
+    empty: "Nothing logged this week yet",
+    average: (days, kcal) => `Average over ${days} ${days === 1 ? "day" : "days"}: ${kcal} kcal`,
+    dark: "🌙 Dark theme",
+    light: "☀️ Light theme",
+  },
 
   stats: {
     title: (days) => `📊 <b>Last ${days} days</b>`,
@@ -412,8 +435,9 @@ const en: Dict = {
       "alt:s": "change source", "draft:log": "log a lookup", "pr:del": "delete a product",
       pf: "profile", rs: "picked recipe servings", rl: "logged from a recipe",
       not_understood: "not understood", edit_missed: "edit target not found", nothing_to_edit: "nothing to edit",
-      values_hint: "macros in an edit → 🏷", label_unread: "macros not read", failed: "recognition failed", error: "bot error",
+      values_hint: "macros in an edit → 🏷", label_unread: "macros not read", failed: "recognition failed", error: "bot error", week_picture: "/week picture failed",
       limit: "hit a limit",
+      "wk:theme:dark": "dark theme /week", "wk:theme:light": "light theme /week",
     },
   },
   commands: { today: "Today", week: "Week", profile: "Profile and target", products: "Saved products and dishes", help: "How to use" },

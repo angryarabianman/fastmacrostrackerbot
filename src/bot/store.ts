@@ -42,6 +42,8 @@ export interface User {
   /** custom norm; null = calculated from the profile */
   target: Range | null;
   pending_input: PendingInput | null;
+  /** background of the /week picture, picked by the user to match their Telegram theme; null = light */
+  theme: "light" | "dark" | null;
 }
 
 /** What the next text message is an answer to. */

@@ -1,4 +1,4 @@
-import { Bot, type Context, InlineKeyboard } from "grammy";
+import { Bot, type Context, InlineKeyboard, InputFile } from "grammy";
 import { dayKey, localTime, weekDays } from "../core/days";
 import { aliasKey } from "../core/food-repo";
 import type { LlmClient } from "../core/llm";
@@ -11,6 +11,7 @@ import {
 } from "./format";
 import { langOf, texts } from "./i18n";
 import { buttonName, KEEP_EVENTS_DAYS, STATS_DAYS, statsView } from "./stats";
+import { type Theme, weekCaption, weekSvg } from "./week-image";
 import * as onboarding from "./onboarding";
 import type { Sql } from "./sql";
 import { type Alternative, createStore, type Meal, type MealItem, personalSource, type StatEvent, toMealItem, type User } from "./store";
@@ -26,6 +27,8 @@ export interface BotConfig {
   adminId: number | null;
   limits: { perDay: number; perMinute: number };
   now?: () => Date;
+  /** SVG → PNG for the /week picture; without it /week is sent as text */
+  renderPng?: (svg: string) => Promise<Uint8Array>;
   /** skips the getMe call on start; used by tests */
   botInfo?: ConstructorParameters<typeof Bot>[1] extends infer O ? (O extends { botInfo?: infer B } ? B : never) : never;
 }
@@ -313,12 +316,50 @@ export function createBot(cfg: BotConfig) {
     await ctx.reply(screen.text, { ...HTML, reply_markup: screen.keyboard });
   });
 
+  /** The /week picture with its caption and the theme switch; null when there is no renderer or it failed. */
+  async function weekPhoto(u: User, today: string, theme: Theme) {
+    if (!cfg.renderPng) return null;
+    const { week, totals } = await weekOf(u, today);
+    const data = { lang: u.lang, today, week, totals, norm: dailyNorm(u.profile!), range: rangeOf(u) };
+    try {
+      const png = await cfg.renderPng(weekSvg(data, theme));
+      const t = texts(u.lang).week;
+      const other: Theme = theme === "dark" ? "light" : "dark";
+      return {
+        photo: new InputFile(png, "week.png"),
+        caption: weekCaption(data),
+        keyboard: new InlineKeyboard().text(other === "dark" ? t.dark : t.light, `wk:theme:${other}:${today}`),
+      };
+    } catch (e) {
+      console.error("week picture failed", e);
+      await track(u.id, "problem", "week_picture");
+      return null;
+    }
+  }
+
   bot.command("week", async (ctx) => {
     const u = ctx.user;
     if (!u.profile) return ctx.reply(texts(u.lang).needProfile);
     const today = dayKey(now(), u.tz);
+    const pic = await weekPhoto(u, today, u.theme ?? "light");
+    if (pic) return ctx.replyWithPhoto(pic.photo, { caption: pic.caption, ...HTML, reply_markup: pic.keyboard });
     const { week, totals } = await weekOf(u, today);
     await ctx.reply(weekView(u.lang, today, week, totals, dailyNorm(u.profile), rangeOf(u)), HTML);
+  });
+
+  // the picture is redrawn in place for the week it showed; the choice is kept for the next /week
+  bot.callbackQuery(new RegExp(`^wk:theme:(light|dark):(${DAY})$`), async (ctx) => {
+    const u = ctx.user;
+    if (!u.profile) return ctx.answerCallbackQuery();
+    const theme = ctx.match[1] as Theme;
+    await s.updateUser(u.id, { theme });
+    u.theme = theme;
+    // a picture of an earlier week keeps its own days; this week's is refreshed up to today
+    const today = dayKey(now(), u.tz);
+    const shown = ctx.match[2];
+    const pic = await weekPhoto(u, weekDays(shown).includes(today) ? today : shown, theme);
+    if (pic) await ctx.editMessageMedia({ type: "photo", media: pic.photo, caption: pic.caption, ...HTML }, { reply_markup: pic.keyboard });
+    await ctx.answerCallbackQuery();
   });
 
   // ---------- meal buttons ----------

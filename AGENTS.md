@@ -39,8 +39,11 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
     `product-info.ts` — label values from free text; `food-repo.ts` — search ranking; `text.ts` — loose word matching.
 - `src/bot/` — the Telegram bot (grammY): `app.ts` handlers, `format.ts` message layout, `i18n.ts` texts (ru + en),
   `store.ts` data access, `sql.ts` schema and migrations, `onboarding.ts`, `edits.ts` («курица была 250»),
-  `stats.ts` the admin's `/stats` (hidden: never in the command menu or /help; message text is kept only for problems).
-- `src/local/` — running on this machine: bun:sqlite adapter, `bot-local.ts`, `refresh-foods.ts`.
+  `stats.ts` the admin's `/stats` (hidden: never in the command menu or /help; message text is kept only for problems),
+  `week-image.ts` the /week picture as SVG plus its caption (light and dark backgrounds, the user's choice is stored).
+- `src/local/` — running on this machine: bun:sqlite adapter, `bot-local.ts`, `refresh-foods.ts`, `png.ts` (SVG → PNG with
+  resvg-wasm and the Inter font from `assets/fonts/`; ~40 ms a picture). On Cloudflare's free plan (10 ms CPU a request)
+  the picture will not fit: without `renderPng` the bot sends /week as text.
 - `scripts/build-food-db.ts` — builds `data/foods.sqlite`; `scripts/try.ts`.
 - `eval/` — model evals: `cases.json` (phrases with expected results), `score.ts`, `run.ts`, `saved-run.ts`,
   `product-run.ts`, `args.ts` (flags and the paid guard). Results go to `eval/results/` (not in git).
@@ -73,6 +76,12 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
   There are no free or cheat days (they were removed on purpose).
 - **Telegram formatting:** HTML only; no `<pre>` (Telegram shows it as a code block with a copy button). Emoji are chosen
   by code only: the meal by time of day 🍳🍲🍝🌙, fixed section icons, day statuses — never per food.
+- **/week is a picture** drawn by code: kcal bars against the norm band, a protein/fat/carbs grid per day (protein above
+  its target is fine, today is never "short" until it ends). It must read in the chat preview without opening: wider
+  than tall (Telegram for Android crops taller photos), no text under 18 of its 600 units (~330 points on a phone).
+  The week's surplus in kcal (never in kg), the exact norm, targets, every day and the average go in the caption as
+  text (days and average in an expandable quote, so they can be copied).
+  A button switches light/dark; the choice is remembered.
 - **Onboarding:** the time-zone question (by the user's current clock time) stays as it is.
 - **Access:** a new user waits for the admin's approval; per-user limits per day and per minute.
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { addDays, dayKey, localTime, tzOffsetMinutes, weekDays, weekdayIndex, zoneFromLocalTime } from "./days";
 import { activityFactor, bmr, dailyNorm, type Profile } from "./norms";
-import { calcRange, dayStatus, parseRange, weekSummary } from "./week";
+import { calcRange, dayStatus, parseRange, weekBalance, weekSummary } from "./week";
 
 const male: Profile = {
   sex: "male", age: 28, heightCm: 180, weightKg: 80, gymPerWeek: 4, activity: "sedentary", goal: "cut", paceKgPerWeek: 0.5,
@@ -84,6 +84,15 @@ describe("norm range and day statuses", () => {
     expect(w.loggedDays).toBe(2);
     expect(w.goodDays).toBe(1);
     expect(w.average).toBe(2750);
+  });
+
+  test("week balance counts from the nearest edge of the norm; today only when over", () => {
+    const eaten = { "2026-11-02": 1500, "2026-11-03": 3400, "2026-11-04": 2100, "2026-11-05": 900 };
+    const w = weekSummary({ today: "2026-11-05", range, eatenByDay: eaten });
+    // −(2000−1500) + (3400−2200); Wednesday is inside the norm, Thursday is today and under it
+    expect(weekBalance(w, range, "2026-11-05")).toBe(-500 + 1200);
+    const over = weekSummary({ today: "2026-11-05", range, eatenByDay: { ...eaten, "2026-11-05": 2500 } });
+    expect(weekBalance(over, range, "2026-11-05")).toBe(-500 + 1200 + 300);
   });
 });
 
