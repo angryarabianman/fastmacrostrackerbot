@@ -2,8 +2,9 @@
 
 A Telegram bot that counts calories and macros (КБЖУ) from free text: «200г сырой курицы + орзо 50г в сыром виде».
 Users: the owner (a gym-goer in Cyprus) and friends across Europe; the bot speaks Russian and English.
-The owner writes in Russian — answer in Russian. Code, comments and these docs are in English; user-facing texts live in
-`src/bot/i18n.ts`.
+The owner writes in Russian — answer in Russian. Code, comments and all docs are in English; Russian appears only as
+quoted data — what users type («гречка 200г») and exact UI strings («Считать по общей базе»), which must stay verbatim.
+User-facing texts live in `src/bot/i18n.ts` (ru + en).
 
 Status (2026-11-06): the bot runs locally on the owner's machine with long polling. Done: recognition, onboarding and
 norms, today/week views, own products and dishes, pasted recipes, European food tables. Next: photo input (barcode →
