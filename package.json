@@ -1,0 +1,22 @@
+{
+  "name": "kbju-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:db": "bun scripts/build-food-db.ts",
+    "try": "bun scripts/try.ts",
+    "oracle": "bun eval/oracle.ts",
+    "eval": "bun eval/run.ts",
+    "bot": "bun src/local/bot-local.ts",
+    "test": "bun test",
+    "eval:labels": "bun eval/product-run.ts",
+    "eval:saved": "bun eval/saved-run.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "grammy": "^1.46.0"
+  }
+}

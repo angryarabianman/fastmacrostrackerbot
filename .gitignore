@@ -1,0 +1,11 @@
+node_modules/
+.env
+.DS_Store
+# downloaded source tables (~210 MB); `bun run build:db` fetches them again
+data/raw/
+# the bot's live data: users and their meals
+data/*.sqlite
+data/*.sqlite-*
+# the food database is small and needed by the tests
+!data/foods.sqlite
+eval/results/

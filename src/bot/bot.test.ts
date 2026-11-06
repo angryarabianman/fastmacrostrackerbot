@@ -1,0 +1,725 @@
+// Whole-bot scenario test: fake Telegram API (recorded, never sent) and a scripted model. Costs nothing.
+import { Database } from "bun:sqlite";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { LlmClient } from "../core/llm";
+import type { ParsedItem, ParseResult } from "../core/types";
+import { bunSql } from "../local/bun-sql";
+import { createBot } from "./app";
+import { migrate } from "./sql";
+import { createStore, personalSource } from "./store";
+import { sharesWord } from "../core/text";
+
+const ADMIN = 1;
+const FRIEND = 2;
+const STRANGER = 3;
+
+const item = (p: Partial<ParsedItem> & Pick<ParsedItem, "name_en" | "label" | "grams">): ParsedItem => ({
+  original: p.label, search: [p.name_en], state: "unknown", grams_estimated: false, count: null, unit: null, dish: null, ...p,
+});
+const parse = (p: Partial<ParseResult>): ParseResult => ({ intent: "log", items: [], weight_kg: null, edits: [], product_name: null, total_grams: null, servings: null, ...p });
+
+const SCRIPT: Record<string, ParseResult> = {
+  "200г сырой курицы + орзо 50г": parse({
+    items: [
+      item({ label: "Куриная грудка, сырая", name_en: "chicken breast", search: ["chicken breast raw"], state: "raw", grams: 200 }),
+      item({ label: "Орзо, сухое", name_en: "orzo pasta", search: ["pasta dry"], state: "dry", grams: 50 }),
+    ],
+  }),
+  "курица была 250": parse({ intent: "edit_last", edits: [{ action: "set_grams", target: "курица", grams: 250, item_index: null }] }),
+  "сколько в банане?": parse({ intent: "info", items: [item({ label: "Банан", name_en: "banana", search: ["bananas raw"], grams: 120, grams_estimated: true })] }),
+  "вес 79,5": parse({ intent: "weight", weight_kg: 79.5 }),
+  "напиши стих": parse({ intent: "other" }),
+};
+
+// ---- own products: what the parser returns for each message ----
+Object.assign(SCRIPT, {
+  "творог 200г": parse({ items: [item({ label: "Творог", name_en: "cottage cheese", search: ["cottage cheese"], grams: 200 })] }),
+  "полпачки творога": parse({
+    items: [item({ label: "Творог", name_en: "cottage cheese", search: ["cottage cheese"], grams: 90, grams_estimated: true, count: 0.5, unit: "pack" })],
+  }),
+  "2 яйца": parse({ items: [item({ label: "Яйцо", name_en: "egg", search: ["egg whole raw"], grams: 100, grams_estimated: true, count: 2, unit: "piece" })] }),
+  "запомни: творог Простоквашино 5% — 121 ккал Б 18 Ж 5 на 100г, пачка 180г": parse({ intent: "save_product", product_name: "Творог Простоквашино 5%" }),
+  "запомни: творог Простоквашино 5% — 130 ккал Б 20 Ж 5 на 100г": parse({ intent: "save_product", product_name: "Творог Простоквашино 5%" }),
+  "мои яйца по 60г": parse({ intent: "save_product", product_name: "Яйцо" }),
+  "запомни: макароны Barilla 350 ккал Б 12 Ж 1,5 У 70 на 100г": parse({ intent: "save_product", product_name: "Макароны Barilla" }),
+  "200г варёных макарон Barilla": parse({
+    items: [item({ label: "Макароны Barilla, варёные", name_en: "pasta", search: ["pasta cooked"], state: "boiled", grams: 200 })],
+  }),
+  "запомни: протеиновый батончик 210 ккал Б 20 Ж 8 У 15 за штуку": parse({ intent: "save_product", product_name: "Протеиновый батончик" }),
+  "протеиновый батончик": parse({
+    items: [item({ label: "Протеиновый батончик", name_en: "protein bar", search: ["protein bar"], grams: 60, grams_estimated: true, count: 1, unit: "piece" })],
+  }),
+  "запомни блюдо мой коктейль: 30г протеина, 300мл молока": parse({
+    intent: "save_recipe",
+    product_name: "Мой коктейль",
+    items: [
+      item({ label: "Протеин", name_en: "whey protein powder", search: ["whey protein powder"], grams: 30 }),
+      item({ label: "Молоко", name_en: "milk", search: ["milk whole"], grams: 300 }),
+    ],
+  }),
+  "мой коктейль": parse({
+    items: [item({ label: "Мой коктейль", name_en: "protein shake", search: ["protein shake"], grams: 400, grams_estimated: true, count: 1, unit: "serving" })],
+  }),
+  "запомни блюдо: овсянка 50г и банан 120г": parse({
+    intent: "save_recipe",
+    items: [
+      item({ label: "Овсянка", name_en: "oats", search: ["oats"], grams: 50 }),
+      item({ label: "Банан", name_en: "banana", search: ["bananas raw"], grams: 120 }),
+    ],
+  }),
+});
+
+// ---- pasted recipes and small things ----
+const CINNABON = "Синнабоны на 12 штук\nМука 600 г\nМолоко 235 г\nСахар 110 г\nМасло 90 г\nСоль 4 г\nВыпекать 30 минут при 180";
+const SYRNIKI = "Творог 500 г\nМука 40 г\nСоль\nОбжарить с двух сторон";
+Object.assign(SCRIPT, {
+  [CINNABON]: parse({
+    intent: "recipe", product_name: "Синнабоны", servings: 12,
+    items: [
+      item({ label: "Мука пшеничная", name_en: "wheat flour", search: ["wheat flour white all-purpose"], grams: 600 }),
+      item({ label: "Молоко", name_en: "milk", search: ["milk whole"], grams: 235 }),
+      item({ label: "Сахар", name_en: "sugar", search: ["sugars granulated"], grams: 110 }),
+      item({ label: "Масло сливочное", name_en: "butter", search: ["butter salted"], grams: 90 }),
+      item({ label: "Специи", name_en: "spices", search: ["spices"], grams: 4 }),
+    ],
+  }),
+  [SYRNIKI]: parse({
+    intent: "recipe",
+    items: [
+      item({ label: "Творог", name_en: "cottage cheese", search: ["cottage cheese"], grams: 500 }),
+      item({ label: "Мука пшеничная", name_en: "wheat flour", search: ["wheat flour white all-purpose"], grams: 40 }),
+    ],
+  }),
+  "курица 100г, соль перец паприка, лук, чеснок, картошка": parse({
+    items: [
+      item({ label: "Курица", name_en: "chicken breast", search: ["chicken breast roasted"], grams: 100 }),
+      item({ label: "Картофель", name_en: "potato", search: ["potatoes boiled"], grams: 150, grams_estimated: true }),
+      item({ label: "Лук", name_en: "onion", search: ["onions raw"], grams: 30, grams_estimated: true }),
+      item({ label: "Чеснок", name_en: "garlic", search: ["garlic raw"], grams: 3, grams_estimated: true }),
+      item({ label: "Специи", name_en: "spices", search: ["spices"], grams: 2, grams_estimated: true }),
+    ],
+  }),
+});
+
+const NO_INFO = { name: null, name_en: null, basis: null, kcal: null, protein: null, fat: null, carbs: null, unit_key: null, unit_grams: null, state: null };
+// what the label reader returns; edits from a card arrive as "for: <product>\n<text>"
+const PRODUCT_SCRIPT: Record<string, Record<string, unknown>> = {
+  "for: Творог\nв 100 г: 120 ккал Б 20 Ж 5 У 3": { basis: "per100", kcal: 120, protein: 20, fat: 5, carbs: 3 },
+  "for: Творог\nв 100 г: 120 ккал Б 20 Ж 5 У 30": { basis: "per100", kcal: 120, protein: 20, fat: 5, carbs: 30 },
+  "for: Творог\nне знаю": {},
+  // the model once invented "60 g" here; the reader must drop it because 60 is not in the text
+  "for: Яйцо\nяйцко 6 белкоу": { name: "Яйцо", name_en: "egg", unit_key: "piece", unit_grams: 60 },
+  "for: Яйцо\nяйцо 6 белка": { name: "Яйцо", name_en: "egg", basis: "per_unit", protein: 6, unit_key: "piece", typical_unit_grams: 50 },
+  "запомни: творог Простоквашино 5% — 121 ккал Б 18 Ж 5 на 100г, пачка 180г": {
+    name: "Творог Простоквашино 5%", name_en: "cottage cheese 5%", basis: "per100", kcal: 121, protein: 18, fat: 5, unit_key: "pack", unit_grams: 180,
+  },
+  "запомни: творог Простоквашино 5% — 130 ккал Б 20 Ж 5 на 100г": {
+    name: "Творог Простоквашино 5%", name_en: "cottage cheese 5%", basis: "per100", kcal: 130, protein: 20, fat: 5,
+  },
+  "мои яйца по 60г": { name: "Яйцо", name_en: "egg", unit_key: "piece", unit_grams: 60 },
+  "запомни: макароны Barilla 350 ккал Б 12 Ж 1,5 У 70 на 100г": {
+    name: "Макароны Barilla", name_en: "pasta", basis: "per100", kcal: 350, protein: 12, fat: 1.5, carbs: 70,
+  },
+  "запомни: протеиновый батончик 210 ккал Б 20 Ж 8 У 15 за штуку": {
+    name: "Протеиновый батончик", name_en: "protein bar", basis: "per_unit", kcal: 210, protein: 20, fat: 8, carbs: 15, unit_key: "piece",
+  },
+};
+
+let llmCalls = 0;
+const llm: LlmClient = {
+  model: "scripted",
+  async json<T>(req: { step: string; user: string }) {
+    llmCalls++;
+    const usage = { step: req.step as "parse", promptTokens: 0, completionTokens: 0, cost: 0.0003, latencyMs: 1 };
+    if (req.step === "parse" && (req as { schemaName?: string }).schemaName === "product") {
+      const r = PRODUCT_SCRIPT[req.user];
+      if (!r) throw new Error(`no product script for ${JSON.stringify(req.user)}`);
+      return { data: { ...NO_INFO, ...r } as T, usage };
+    }
+    if (req.step === "parse") {
+      const r = SCRIPT[req.user];
+      if (!r) throw new Error(`no script for ${req.user}`);
+      return { data: r as T, usage };
+    }
+    // pick: the real model gets all saved products and decides; here a shared word stands in for its judgement
+    const { saved = [], items } = JSON.parse(req.user) as {
+      saved?: { id: string; name: string }[];
+      items: { index: number; original: string; name_en: string; candidates: { id: string }[] }[];
+    };
+    const picks = items.map((i) => {
+      const db = i.candidates[0]?.id ?? null;
+      const own = saved.find((p) => sharesWord(`${i.original} ${i.name_en}`, p.name))?.id ?? null;
+      return { index: i.index, food_id: own ?? db, own_id: own, db_food_id: db, est_kcal: null, est_protein: null, est_fat: null, est_carbs: null, est_fiber: null };
+    });
+    return { data: { picks } as T, usage };
+  },
+};
+
+interface Sent { method: string; chat_id?: number; text?: string; reply_markup?: { inline_keyboard: { text: string; callback_data: string }[][] } }
+const sent: Sent[] = [];
+let updateId = 0;
+let messageId = 100;
+let bot: ReturnType<typeof createBot>;
+let db: Database;
+
+const user = (id: number) => ({ id, is_bot: false, first_name: `User${id}`, username: `u${id}`, language_code: "ru" });
+const chat = (id: number) => ({ id, type: "private" as const, first_name: `User${id}` });
+
+async function say(from: number, text: string) {
+  sent.length = 0;
+  const cmd = text.match(/^\/\w+/);
+  await bot.handleUpdate({
+    update_id: ++updateId,
+    message: {
+      message_id: ++messageId, date: Math.floor(Date.now() / 1000), chat: chat(from), from: user(from), text,
+      ...(cmd ? { entities: [{ type: "bot_command", offset: 0, length: cmd[0].length }] } : {}),
+    },
+  } as never);
+  return sent.filter((s) => s.method === "sendMessage" || s.method === "editMessageText");
+}
+
+async function tap(from: number, data: string) {
+  sent.length = 0;
+  await bot.handleUpdate({
+    update_id: ++updateId,
+    callback_query: {
+      id: String(updateId), from: user(from), chat_instance: "x", data,
+      message: { message_id: ++messageId, date: Math.floor(Date.now() / 1000), chat: chat(from), text: "…" },
+    },
+  } as never);
+  return sent.filter((s) => s.method === "sendMessage" || s.method === "editMessageText" || s.method === "editMessageReplyMarkup");
+}
+
+const buttons = (s: Sent | undefined) => s?.reply_markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? [];
+const last = (xs: Sent[]) => xs[xs.length - 1];
+
+beforeAll(async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "kbju-")), "bot.sqlite");
+  copyFileSync(join(import.meta.dir, "..", "..", "data", "foods.sqlite"), path);
+  db = new Database(path);
+  const sql = bunSql(db);
+  await migrate(sql);
+  bot = createBot({
+    token: "test", sql, llm, adminId: ADMIN, limits: { perDay: 1000, perMinute: 1000 },
+    botInfo: { id: 42, is_bot: true, first_name: "Test", username: "test_bot", can_join_groups: false, can_read_all_group_messages: false, supports_inline_queries: false, can_connect_to_business: false, has_main_web_app: false } as never,
+  });
+  bot.api.config.use(async (_prev, method, payload) => {
+    sent.push({ method, ...(payload as object) } as Sent);
+    const result = method === "sendMessage" || method === "editMessageText"
+      ? { message_id: ++messageId, date: 0, chat: chat((payload as { chat_id: number }).chat_id ?? 0), text: (payload as { text: string }).text }
+      : true;
+    return { ok: true, result } as never;
+  });
+});
+
+describe("access", () => {
+  test("a new user waits for approval, the admin gets a request", async () => {
+    const out = await say(FRIEND, "/start");
+    expect(out.find((s) => s.chat_id === FRIEND)?.text).toContain("Заявка отправлена");
+    const req = out.find((s) => s.chat_id === ADMIN);
+    expect(req?.text).toContain("Новая заявка");
+    expect(buttons(req)).toEqual([`acc:ok:${FRIEND}`, `acc:no:${FRIEND}`]);
+  });
+
+  test("pending users never reach the model", async () => {
+    const before = llmCalls;
+    const out = await say(FRIEND, "200г сырой курицы + орзо 50г");
+    expect(last(out).text).toContain("Заявка отправлена");
+    expect(llmCalls).toBe(before);
+  });
+
+  test("a repeated /start does not spam the admin", async () => {
+    const out = await say(FRIEND, "/start");
+    expect(out.some((s) => s.chat_id === ADMIN)).toBe(false);
+  });
+
+  test("only the admin can approve", async () => {
+    await say(STRANGER, "/start");
+    await tap(STRANGER, `acc:ok:${STRANGER}`);
+    const row = db.query("SELECT status FROM users WHERE id = ?").get(STRANGER) as { status: string };
+    expect(row.status).toBe("pending");
+  });
+
+  test("approval starts onboarding", async () => {
+    const out = await tap(ADMIN, `acc:ok:${FRIEND}`);
+    const toFriend = out.filter((s) => s.chat_id === FRIEND);
+    expect(toFriend[0].text).toContain("Доступ открыт");
+    expect(buttons(toFriend[1])).toEqual(["ob:lang:ru", "ob:lang:en"]);
+  });
+});
+
+describe("onboarding", () => {
+  test("language comes first and switches the bot language", async () => {
+    const out = await tap(FRIEND, "ob:lang:en");
+    const first = last(out).text!;
+    expect(first).toContain("Let's get to know each other"); // greeting only once, before the first question
+    expect(first).toContain("●○○○○○○○  1 of 8");
+    expect(first).toContain("you are…");
+    expect(buttons(last(out))).toEqual(["ob:sex:male", "ob:sex:female"]);
+    // back to Russian for the rest of the scenario: restart the profile
+    await say(FRIEND, "/profile");
+    expect(last(await tap(FRIEND, "ob:lang:ru")).text).toContain("🙋 Начнём с простого: ты…");
+  });
+
+  test("bad numbers are rejected", async () => {
+    await tap(FRIEND, "ob:sex:male");
+    expect(last(await say(FRIEND, "abc")).text).toContain("от 14 до 100");
+  });
+
+  test("full profile gives a norm", async () => {
+    await say(FRIEND, "28");
+    await say(FRIEND, "180");
+    await say(FRIEND, "80,5 кг");
+    await tap(FRIEND, "ob:gym:4");
+    await tap(FRIEND, "ob:activity:sedentary");
+    const paceQ = last(await tap(FRIEND, "ob:goal:cut"));
+    // 80.5 kg → safe 0.4–0.8 kg, recommendation 0.5 with its resulting kcal on the button
+    expect(paceQ.text).toContain("0,4–0,8 кг");
+    expect(paceQ.reply_markup?.inline_keyboard[0][0].text).toBe("−0,5 кг/нед → 1\u00a0960 ккал в день");
+    expect(last(await say(FRIEND, "5 кг")).text).toContain("от 0,1 до 1,2");
+    const tzQ = last(await say(FRIEND, "500 г"));
+    expect(tzQ.text).toContain("сколько у тебя сейчас времени");
+    expect(last(await say(FRIEND, "25:99")).text).toContain("Не понял время");
+    // type the clock time of Athens right now
+    const athens = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+    const normQ = last(await say(FRIEND, athens));
+    // bmr 1795, ×1.4 = 2513, −550 = 1963 → 1960 → ±5% on a 50 grid
+    expect(normQ.text).toContain("Рекомендую <b>1\u00a0850–2\u00a0050 ккал</b>");
+    expect(buttons(normQ)).toEqual(["ob:norm:ok"]);
+    expect(last(await say(FRIEND, "двадцать")).text).toContain("2000-2200");
+    // own norm instead of the calculated one
+    const out = await say(FRIEND, "2000-2200");
+    expect(out[0].text).toContain("2\u00a0000–2\u00a0200 ккал в день");
+    const row = db.query("SELECT tz, onboarding FROM users WHERE id = ?").get(FRIEND) as { tz: string; onboarding: string | null };
+    expect(row).toEqual({ tz: "Europe/Athens", onboarding: null });
+  });
+});
+
+describe("profile card", () => {
+  const profileRow = () => db.query("SELECT profile, target, lang, onboarding FROM users WHERE id = ?").get(FRIEND) as {
+    profile: string; target: string | null; lang: string; onboarding: string | null;
+  };
+
+  test("/profile shows the card with a button per field instead of starting over", async () => {
+    const card = last(await say(FRIEND, "/profile"));
+    expect(card.text).toContain("👤 <b>Профиль</b>");
+    expect(card.text).toContain("Вес — 80,5 кг");
+    expect(card.text).toContain("2 000–2 200 ккал</b> · своя");
+    expect(buttons(card)).toEqual([
+      "pf:edit:sex", "pf:edit:age", "pf:edit:height", "pf:edit:weight", "pf:edit:gym", "pf:edit:activity",
+      "pf:edit:goal", "pf:edit:norm", "pf:edit:tz", "pf:edit:lang", "pf:redo",
+    ]);
+    expect(profileRow().onboarding).toBeNull();
+  });
+
+  test("edit one number field", async () => {
+    const q = last(await tap(FRIEND, "pf:edit:weight"));
+    expect(q.method).toBe("editMessageText");
+    expect(q.text).toContain("Сколько весишь сейчас");
+    expect(buttons(q)).toEqual(["pf:cancel"]);
+    const card = last(await say(FRIEND, "82"));
+    expect(card.text).toContain("Вес — 82 кг");
+    expect(JSON.parse(profileRow().profile).weightKg).toBe(82);
+    expect(profileRow().onboarding).toBeNull();
+  });
+
+  test("a new goal asks for the pace right after", async () => {
+    await tap(FRIEND, "pf:edit:goal");
+    let card = last(await tap(FRIEND, "ob:goal:maintain"));
+    expect(card.text).toContain("Цель — Держать форму");
+    await tap(FRIEND, "pf:edit:goal");
+    const paceQ = last(await tap(FRIEND, "ob:goal:cut"));
+    expect(paceQ.text).toContain("Сколько сбрасывать");
+    card = last(await say(FRIEND, "0,5"));
+    expect(card.text).toContain("Цель — Сбросить вес, −0,5 кг в неделю");
+  });
+
+  test("norm: back to the calculated one and to an own one again", async () => {
+    const q = last(await tap(FRIEND, "pf:edit:norm"));
+    expect(buttons(q)).toEqual(["ob:norm:ok", "pf:cancel"]);
+    expect(last(await tap(FRIEND, "ob:norm:ok")).text).toContain("рассчитана по профилю");
+    expect(profileRow().target).toBeNull();
+    await tap(FRIEND, "pf:edit:norm");
+    expect(last(await say(FRIEND, "2000-2200")).text).toContain("· своя");
+  });
+
+  test("language is changed only from its own button", async () => {
+    await tap(FRIEND, "pf:edit:lang");
+    expect(last(await tap(FRIEND, "ob:lang:en")).text).toContain("👤 <b>Profile</b>");
+    await tap(FRIEND, "pf:edit:lang");
+    expect(last(await tap(FRIEND, "ob:lang:ru")).text).toContain("👤 <b>Профиль</b>");
+    expect(profileRow().lang).toBe("ru");
+  });
+
+  test("back returns to the card without changes", async () => {
+    await tap(FRIEND, "pf:edit:age");
+    const card = last(await tap(FRIEND, "pf:cancel"));
+    expect(card.text).toContain("Возраст — 28");
+    expect(profileRow().onboarding).toBeNull();
+  });
+
+  test("a command drops a half-done edit", async () => {
+    await tap(FRIEND, "pf:edit:age");
+    expect(profileRow().onboarding).not.toBeNull();
+    await say(FRIEND, "/help");
+    expect(profileRow().onboarding).toBeNull();
+  });
+
+  test("starting over keeps the language", async () => {
+    const out = await tap(FRIEND, "pf:redo");
+    const q = last(out).text!;
+    expect(q).toContain("🙋 Начнём с простого: ты…");
+    expect(q).toContain("1 из 8");
+    expect(q).not.toContain("Давай познакомимся"); // no greeting when starting over
+    // put the profile back as it was for the rest of the scenario
+    await tap(FRIEND, "ob:sex:male");
+    await say(FRIEND, "28");
+    await say(FRIEND, "180");
+    await say(FRIEND, "80,5");
+    await tap(FRIEND, "ob:gym:4");
+    await tap(FRIEND, "ob:activity:sedentary");
+    await tap(FRIEND, "ob:goal:cut");
+    await say(FRIEND, "0,5");
+    await tap(FRIEND, "ob:tz:Europe/Athens");
+    const done = await say(FRIEND, "2000-2200");
+    expect(done[0].text).toContain("2 000–2 200 ккал в день");
+    expect(profileRow().onboarding).toBeNull();
+  });
+});
+
+describe("food", () => {
+  let mealId = 0;
+
+  test("log a meal", async () => {
+    const out = await say(FRIEND, "200г сырой курицы + орзо 50г");
+    const card = last(out);
+    expect(card.text).toMatch(/^(🍳|🍲|🍝|🌙) <b>(Завтрак|Обед|Ужин|Поздний перекус) записан<\/b> · \d\d:\d\d/); // one emoji: the meal by time
+    expect(card.text).toContain("<b>Куриная грудка, сырая</b> · 200 г");
+    expect(card.text).toMatch(/<code>\d+ ккал · Б \d+ · Ж \d+ · У \d+<\/code>/);
+    expect(card.text).not.toContain("Chicken"); // one language only
+    expect(card.text).toContain("Сегодня:");
+    mealId = Number(buttons(card)[0].split(":")[2]);
+    // two products in one meal can be saved as a dish
+    expect(buttons(card)).toEqual([`meal:edit:${mealId}`, `meal:del:${mealId}`, `rc:${mealId}`]);
+  });
+
+  test("the model's DB pick is cached for everyone", () => {
+    const n = (db.query("SELECT count(*) AS n FROM aliases").get() as { n: number }).n;
+    expect(n).toBe(2);
+  });
+
+  test("correct the last meal", async () => {
+    const out = await say(FRIEND, "курица была 250");
+    expect(last(out).text).toContain("исправлен</b>");
+    expect(last(out).text).toContain("<b>Куриная грудка, сырая</b> · 250 г");
+  });
+
+  test("info is not logged until the button is pressed", async () => {
+    const before = (db.query("SELECT count(*) AS n FROM meals").get() as { n: number }).n;
+    const out = await say(FRIEND, "сколько в банане?");
+    expect(last(out).text).toContain("🔎 <b>Справка · не записано</b>");
+    expect((db.query("SELECT count(*) AS n FROM meals").get() as { n: number }).n).toBe(before);
+    const logged = await tap(FRIEND, buttons(last(out))[0]);
+    expect(last(logged).text).toContain("записан</b>");
+    expect((db.query("SELECT count(*) AS n FROM meals").get() as { n: number }).n).toBe(before + 1);
+    // pressing it twice does not log twice
+    await tap(FRIEND, buttons(last(out))[0]);
+    expect((db.query("SELECT count(*) AS n FROM meals").get() as { n: number }).n).toBe(before + 1);
+  });
+
+  test("someone else cannot delete my meal", async () => {
+    await tap(ADMIN, `meal:del:${mealId}`);
+    expect(db.query("SELECT id FROM meals WHERE id = ?").get(mealId)).not.toBeNull();
+  });
+
+  test("delete", async () => {
+    const out = await tap(FRIEND, `meal:del:${mealId}`);
+    expect(last(out).text).toContain("Удалено");
+    expect(db.query("SELECT id FROM meals WHERE id = ?").get(mealId)).toBeNull();
+  });
+
+  test("weight updates the profile", async () => {
+    const out = await say(FRIEND, "вес 79,5");
+    expect(last(out).text).toContain("79,5 кг");
+    const p = JSON.parse((db.query("SELECT profile FROM users WHERE id = ?").get(FRIEND) as { profile: string }).profile);
+    expect(p.weightKg).toBe(79.5);
+  });
+
+  test("other messages get a canned answer", async () => {
+    expect(last(await say(FRIEND, "напиши стих")).text).toContain("Я понимаю только еду");
+  });
+
+  test("today and week views", async () => {
+    const today = last(await say(FRIEND, "/today"));
+    expect(today.text).toContain("Банан");
+    expect(today.text).toMatch(/Белки — <b>\d+<\/b> из 159 г/); // protein target follows the new weight: 79.5 × 2
+    expect(today.text).not.toContain("<pre>"); // Telegram shows <pre> as a code block with a "copy" header
+    const week = last(await say(FRIEND, "/week")).text!;
+    expect(week).toContain("<b>Норма:</b> 2\u00a0000–2\u00a0200 ккал");
+    expect(week).toMatch(/· сегодня — <b>\d+<\/b> ккал\n<i>\s+Б \d+ · Ж \d+ · У \d+<\/i>/);
+    expect(week).not.toContain("<pre>");
+    expect(week).not.toContain("🍕");
+  });
+
+  describe("own products", () => {
+    const store = () => createStore(bunSql(db));
+    const products = () => db.query("SELECT name, kind, per100, units, state FROM products WHERE user_id = ? ORDER BY id").all(FRIEND) as {
+      name: string; kind: string; per100: string | null; units: string; state: string;
+    }[];
+    const kcalOf = (text: string) => Number(text.match(/Итого: ([\d ]+) ккал/)?.[1].replace(/\D/g, "") ?? NaN);
+    const firstItemKcal = (text: string) => Number(text.match(/<code>≈?([\d ]+) ккал/)?.[1].replace(/\D/g, "") ?? NaN);
+    let tvorogMeal = 0;
+
+    test("«Изменить» turns the card buttons into its products", async () => {
+      const card = last(await say(FRIEND, "творог 200г"));
+      tvorogMeal = Number(buttons(card)[0].split(":")[2]);
+      const menu = last(await tap(FRIEND, `meal:edit:${tvorogMeal}`));
+      expect(menu.method).toBe("editMessageReplyMarkup");
+      expect(buttons(menu)).toEqual([`mi:${tvorogMeal}:0`, `meal:fix:${tvorogMeal}`, `meal:back:${tvorogMeal}`]);
+    });
+
+    test("label values for one product: applied to this entry, «Только сейчас» saves nothing", async () => {
+      const ask = last(await tap(FRIEND, `mi:${tvorogMeal}:0`));
+      expect(ask.text).toContain("<b>Творог</b> — напиши значения с упаковки");
+      const card = last(await say(FRIEND, "в 100 г: 120 ккал Б 20 Ж 5 У 3"));
+      expect(card.text).toContain("Творог");
+      expect(firstItemKcal(card.text!)).toBe(240); // 200 g × 120
+      const [save, skip] = buttons(card);
+      expect(save).toMatch(/^pd:save:\d+$/);
+      expect(card.text).toContain("<b>Сохранить это для «Творог» на будущее?</b>");
+      expect(card.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["✅ Да, всегда считать так", "Нет, только в этой записи"]);
+      expect(card.text).not.toContain("по сохранённым данным"); // not saved (yet)
+      await tap(FRIEND, skip);
+      expect(products()).toEqual([]);
+      const meal = db.query("SELECT kcal FROM meals WHERE id = ?").get(tvorogMeal) as { kcal: number };
+      expect(meal.kcal).toBe(240);
+    });
+
+    test("nothing readable in the answer: the bot says what it needs", async () => {
+      await tap(FRIEND, `mi:${tvorogMeal}:0`);
+      expect(last(await say(FRIEND, "не знаю")).text).toContain("Не нашёл ни КБЖУ, ни веса");
+    });
+
+    test("numbers that do not add up get a warning", async () => {
+      await tap(FRIEND, `mi:${tvorogMeal}:0`);
+      expect(last(await say(FRIEND, "в 100 г: 120 ккал Б 20 Ж 5 У 30")).text).toContain("Цифры не сходятся");
+    });
+
+    test("«Запомнить как мой» saves it, and the next «творог» uses it instead of the database", async () => {
+      await tap(FRIEND, `mi:${tvorogMeal}:0`);
+      const card = last(await say(FRIEND, "в 100 г: 120 ккал Б 20 Ж 5 У 3"));
+      const out = await tap(FRIEND, buttons(card)[0]);
+      expect(last(out).text).toContain("💾 Сохранил «Творог»: 120 ккал · Б 20 · Ж 5 · У 3 на 100 г");
+      expect(out.find((m) => m.method === "editMessageText")?.text).toContain("<i>по сохранённым данным</i>");
+      expect(products().map((p) => p.name)).toEqual(["Творог"]);
+      const aliasesBefore = (db.query("SELECT count(*) AS n FROM aliases").get() as { n: number }).n;
+      const next = last(await say(FRIEND, "творог 200г"));
+      expect(firstItemKcal(next.text!)).toBe(240);
+      // own products never teach the shared cache other users rely on
+      expect((db.query("SELECT count(*) AS n FROM aliases").get() as { n: number }).n).toBe(aliasesBefore);
+    });
+
+    test("another user does not get my products", async () => {
+      expect(await store().products(ADMIN)).toEqual([]);
+      expect(await personalSource(store(), ADMIN).all()).toEqual([]);
+      expect((await personalSource(store(), FRIEND).all()).map((p) => p.name)).toEqual(["Творог"]);
+    });
+
+    test("«запомни: …» for the same food replaces the saved one: one saved product per food", async () => {
+      const out = last(await say(FRIEND, "запомни: творог Простоквашино 5% — 121 ккал Б 18 Ж 5 на 100г, пачка 180г"));
+      // (121 − 4×18 − 9×5) / 4 = 1
+      expect(out.text).toContain("💾 Заменил «Творог» на «Творог Простоквашино 5%»: 121 ккал · Б 18 · Ж 5 · У 1 на 100 г · 1 уп. = 180 г");
+      expect(products().map((p) => p.name)).toEqual(["Творог Простоквашино 5%"]);
+    });
+
+    test("a counted pack uses my pack weight", async () => {
+      const card = last(await say(FRIEND, "полпачки творога"));
+      expect(card.text).toContain("<b>Творог Простоквашино 5%</b> · 0,5 уп. · 90 г");
+      expect(firstItemKcal(card.text!)).toBe(109); // 90 g × 121
+    });
+
+    test("switching the source: «Считать по общей базе» and back «Считать по моим данным»", async () => {
+      const card = last(await say(FRIEND, "творог 200г"));
+      const mealId = Number(buttons(card)[0].split(":")[2]);
+      const byDb = card.reply_markup!.inline_keyboard.flat().find((b) => b.text === "Считать по общей базе")!;
+      expect(byDb.callback_data).toBe(`alt:s:${mealId}:0:0`);
+      const switched = last(await tap(FRIEND, byDb.callback_data));
+      expect(switched.text).toContain("<b>Творог</b> · 200 г"); // the words of the message, not the saved name
+      expect(switched.text).not.toContain("по сохранённым данным");
+      const byMine = switched.reply_markup!.inline_keyboard.flat().find((b) => b.text === "Считать по моим данным")!;
+      const back = last(await tap(FRIEND, byMine.callback_data));
+      expect(back.text).toContain("<b>Творог Простоквашино 5%</b>");
+      expect(back.text).toContain("по сохранённым данным");
+    });
+
+    test("saving the same name again updates the product, past entries keep their values", async () => {
+      const before = (db.query("SELECT kcal FROM meals WHERE user_id = ? ORDER BY id DESC LIMIT 1 OFFSET 1").get(FRIEND) as { kcal: number }).kcal;
+      const out = last(await say(FRIEND, "запомни: творог Простоквашино 5% — 130 ккал Б 20 Ж 5 на 100г"));
+      expect(out.text).toContain("💾 Обновил «Творог Простоквашино 5%»");
+      expect(out.text).toContain("1 уп. = 180 г"); // the pack weight from before is kept
+      expect(products().filter((p) => p.name === "Творог Простоквашино 5%")).toHaveLength(1);
+      const after = (db.query("SELECT kcal FROM meals WHERE user_id = ? ORDER BY id DESC LIMIT 1 OFFSET 1").get(FRIEND) as { kcal: number }).kcal;
+      expect(after).toBe(before);
+    });
+
+    test("eggs: only my piece weight is saved, nutrition still comes from the database", async () => {
+      expect(last(await say(FRIEND, "мои яйца по 60г")).text).toContain("💾 Сохранил «Яйцо»: 1 шт = 60 г");
+      const card = last(await say(FRIEND, "2 яйца"));
+      expect(card.text).toContain("<b>Яйцо</b> · 2 шт · 120 г");
+      expect(firstItemKcal(card.text!)).toBeGreaterThan(150); // ≈ 143 kcal/100 g × 120 g
+      expect(card.text).not.toContain("≈"); // exact database values, only the weight is mine
+    });
+
+    test("label for dry pasta, eaten boiled: converted by the database dry→cooked ratio", async () => {
+      await say(FRIEND, "запомни: макароны Barilla 350 ккал Б 12 Ж 1,5 У 70 на 100г");
+      const p = products().find((x) => x.name === "Макароны Barilla")!;
+      expect(p.state).toBe("dry"); // label values are for the product as sold
+      const card = last(await say(FRIEND, "200г варёных макарон Barilla"));
+      const kcal = firstItemKcal(card.text!);
+      expect(kcal).toBeGreaterThan(250); // not 700: about 0.43 of the dry value
+      expect(kcal).toBeLessThan(350);
+      expect(card.text).toContain("≈");
+    });
+
+    test("values per piece without a weight: counted in pieces", async () => {
+      expect(last(await say(FRIEND, "запомни: протеиновый батончик 210 ккал Б 20 Ж 8 У 15 за штуку")).text).toContain("значения на 1 шт");
+      const card = last(await say(FRIEND, "протеиновый батончик"));
+      expect(card.text).toContain("<b>Протеиновый батончик</b> · 1 шт\n");
+      expect(firstItemKcal(card.text!)).toBe(210);
+    });
+
+    test("a dish from one message, then logged by its name as one serving", async () => {
+      const saved = last(await say(FRIEND, "запомни блюдо мой коктейль: 30г протеина, 300мл молока"));
+      expect(saved.text).toMatch(/💾 Сохранил блюдо «Мой коктейль»: порция 330 г · [\d\u00a0]+ ккал/);
+      const servingKcal = Number(saved.text!.match(/порция 330 г · ([\d ]+) ккал/)![1].replace(/\D/g, ""));
+      const card = last(await say(FRIEND, "мой коктейль"));
+      expect(card.text).toContain("<b>Мой коктейль</b> · 1 порц. · 330 г");
+      expect(kcalOf(card.text!)).toBe(servingKcal);
+    });
+
+    test("a dish without a name: the bot asks for one", async () => {
+      expect(last(await say(FRIEND, "запомни блюдо: овсянка 50г и банан 120г")).text).toContain("Как назвать блюдо?");
+      expect(last(await say(FRIEND, "Мой завтрак")).text).toContain("💾 Сохранил блюдо «Мой завтрак»: порция 170 г");
+    });
+
+    test("«💾 Сохранить как блюдо» under a meal of several products", async () => {
+      const card = last(await say(FRIEND, "200г сырой курицы + орзо 50г"));
+      const rc = buttons(card).find((b) => b.startsWith("rc:"))!;
+      expect(last(await tap(FRIEND, rc)).text).toContain("Как назвать блюдо?");
+      expect(last(await say(FRIEND, "Курица с орзо")).text).toContain("💾 Сохранил блюдо «Курица с орзо»: порция 250 г");
+      expect(products().find((p) => p.name === "Курица с орзо")?.kind).toBe("recipe");
+    });
+
+    test("/products lists products and dishes and deletes them", async () => {
+      const list = last(await say(FRIEND, "/products"));
+      expect(list.text).toContain("💾 <b>Сохранённые продукты и блюда</b>");
+      expect(list.text).toContain("<b>Мой коктейль</b> · <i>блюдо</i>");
+      const del = list.reply_markup!.inline_keyboard.flat().find((b) => b.text === "🗑 Яйцо")!.callback_data;
+      const after = last(await tap(FRIEND, del));
+      expect(after.text).not.toContain("<b>Яйцо</b>");
+      expect(products().some((p) => p.name === "Яйцо")).toBe(false);
+    });
+
+    test("«яйцо 6 белка» on 2 eggs: per piece, using this entry's piece weight", async () => {
+      const card = last(await say(FRIEND, "2 яйца"));
+      const mealId = Number(buttons(card)[0].split(":")[2]);
+      await tap(FRIEND, `mi:${mealId}:0`);
+      // a made-up weight is not applied: the bot says it found nothing instead of an "updated" card
+      expect(last(await say(FRIEND, "яйцко 6 белкоу")).text).toContain("Не нашёл ни КБЖУ, ни веса");
+      await tap(FRIEND, `mi:${mealId}:0`);
+      const fixed = last(await say(FRIEND, "яйцо 6 белка"));
+      expect(fixed.text).toMatch(/<code>≈\d+ ккал · Б 12 ·/); // 2 eggs × 6 g protein
+    });
+
+    test("/help explains how to save a product and a dish", async () => {
+      const help = last(await say(FRIEND, "/help")).text!;
+      expect(help).toContain("/products — сохранённые продукты и блюда");
+      expect(help).toContain("«💾 Сохранить как блюдо»");
+      expect(help).toContain("запомни блюдо");
+    });
+
+    test("a command drops a pending question", async () => {
+      await tap(FRIEND, `mi:${tvorogMeal}:0`);
+      await say(FRIEND, "/help");
+      expect((db.query("SELECT pending_input FROM users WHERE id = ?").get(FRIEND) as { pending_input: string | null }).pending_input).toBeNull();
+    });
+  });
+
+  describe("pasted recipes", () => {
+    const kcalOf = (text: string) => Number(text.match(/Итого: ([\d\s]+) ккал/)?.[1].replace(/\D/g, "") ?? NaN);
+    let cinnabon = 0;
+
+    test("a recipe is not logged: the whole batch with its ingredients folded, then «сколько порций?»", async () => {
+      const before = (db.query("SELECT count(*) AS n FROM meals WHERE user_id = ?").get(FRIEND) as { n: number }).n;
+      const card = last(await say(FRIEND, CINNABON));
+      expect(card.text).toContain("📖 <b>Рецепт: Синнабоны</b>");
+      expect(card.text).toContain("На весь рецепт · 1\u00a0039 г");
+      expect(card.text).toContain("<blockquote expandable>Состав (5):\nМука пшеничная · 600 г ·");
+      expect(card.text).toContain("Сколько порций или штук получилось?");
+      expect(card.reply_markup!.inline_keyboard[0][0].text).toBe("✅ 12, как в рецепте");
+      expect(buttons(card)[0]).toMatch(/^rs:\d+:12$/);
+      expect((db.query("SELECT count(*) AS n FROM meals WHERE user_id = ?").get(FRIEND) as { n: number }).n).toBe(before);
+    });
+
+    test("12 servings: the dish is saved per serving and per piece, then «записать сейчас?»", async () => {
+      const card = last(await say(FRIEND, CINNABON));
+      const out = last(await tap(FRIEND, buttons(card)[0]));
+      expect(out.text).toMatch(/💾 Сохранил блюдо «Синнабоны»: 12 порц\. по 87 г\.\nОдна порция — <b>[\d\s]+ ккал<\/b>/);
+      const pid = Number(buttons(out)[0].split(":")[1]);
+      expect(buttons(out)).toEqual([`rl:${pid}:1`, `rl:${pid}:2`, `rl:${pid}:3`, `rl:${pid}:12`, `rl:${pid}:0`]);
+      const p = db.query("SELECT kind, units FROM products WHERE id = ?").get(pid) as { kind: string; units: string };
+      expect(p.kind).toBe("recipe");
+      expect(JSON.parse(p.units)).toEqual([{ key: "serving", grams: 87 }, { key: "piece", grams: 87 }]);
+      cinnabon = Number(out.text!.match(/Одна порция — <b>([\d\s]+) ккал/)![1].replace(/\D/g, ""));
+      // log two of them
+      const meal = last(await tap(FRIEND, `rl:${pid}:2`));
+      expect(meal.text).toContain("<b>Синнабоны</b> · 2 порц. · 174 г");
+      expect(Math.abs(kcalOf(meal.text!) - 2 * cinnabon)).toBeLessThanOrEqual(1);
+    });
+
+    test("«Не записывать» only removes the question", async () => {
+      const card = last(await say(FRIEND, CINNABON));
+      const out = last(await tap(FRIEND, buttons(card)[0]));
+      const none = buttons(out).find((b) => b.endsWith(":0"))!;
+      const after = await tap(FRIEND, none);
+      expect(after.map((x) => x.method)).toEqual(["editMessageReplyMarkup"]);
+    });
+
+    test("no title: the number is typed, then the bot asks for a name", async () => {
+      const card = last(await say(FRIEND, SYRNIKI));
+      expect(card.text).toContain("📖 <b>Рецепт</b>");
+      expect(card.reply_markup!.inline_keyboard[0][0].text).toBe("1"); // nothing from the recipe to suggest
+      expect(last(await say(FRIEND, "6 шт")).text).toContain("Как назвать блюдо?");
+      const saved = last(await say(FRIEND, "Сырники"));
+      expect(saved.text).toContain("💾 Сохранил блюдо «Сырники»: 6 порц. по 90 г");
+      expect(saved.text).toContain("Записать сейчас?");
+    });
+
+    test("anything but a number after «сколько порций?» is a new message", async () => {
+      await say(FRIEND, SYRNIKI);
+      const card = last(await say(FRIEND, "творог 200г"));
+      expect(card.text).toMatch(/записан/);
+      expect((db.query("SELECT pending_input FROM users WHERE id = ?").get(FRIEND) as { pending_input: string | null }).pending_input).toBeNull();
+    });
+
+    test("small things are shown together as «Мелочи» and still counted", async () => {
+      const card = last(await say(FRIEND, "курица 100г, соль перец паприка, лук, чеснок, картошка"));
+      expect(card.text).toMatch(/<b>Мелочи<\/b> · лук, чеснок, специи\n<code>\d+ ккал/);
+      expect(card.text).not.toContain("<b>Лук</b>");
+      expect(card.text).toContain("<b>Картофель</b>");
+      const meal = db.query("SELECT items FROM meals WHERE user_id = ? ORDER BY id DESC LIMIT 1").get(FRIEND) as { items: string };
+      expect(JSON.parse(meal.items)).toHaveLength(5);
+    });
+  });
+
+  test("daily limit", async () => {
+    // as if 1000 messages were already sent today
+    db.run("UPDATE usage SET messages = 1000 WHERE user_id = ?", [FRIEND]);
+    const before = llmCalls;
+    expect(last(await say(FRIEND, "напиши стих")).text).toContain("лимит в 1000 сообщений");
+    expect(llmCalls).toBe(before);
+  });
+});

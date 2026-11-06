@@ -1,0 +1,14 @@
+[
+  { "id": "casual-typos", "for": "Творог", "text": "120 кал 20 белка жироу 5 и углеводау 3", "want": { "basis": "per100", "kcal": 120, "protein": 20, "fat": 5, "carbs": 3, "unit": null } },
+  { "id": "egg-per-piece-typo", "for": "Яйцо", "text": "яйцко 6 белкоу", "want": { "basis": "per_unit", "protein": 6, "kcal": null, "unitKey": "piece", "unitGrams": null } },
+  { "id": "structured", "for": "Творог", "text": "в 100 г: 120 ккал Б 20 Ж 5 У 3", "want": { "basis": "per100", "kcal": 120, "protein": 20, "fat": 5, "carbs": 3 } },
+  { "id": "piece-weight", "for": "Яйцо", "text": "1 шт = 60 г", "want": { "basis": null, "unitKey": "piece", "unitGrams": 60 } },
+  { "id": "pack-weight", "for": "Творог", "text": "пачка 180 г", "want": { "basis": null, "unitKey": "pack", "unitGrams": 180 } },
+  { "id": "bar-with-weight", "text": "батончик 40 г: 210 ккал, белок 20", "want": { "basis": "per_unit", "kcal": 210, "protein": 20, "unitKey": "piece", "unitGrams": 40 } },
+  { "id": "dry-pasta", "for": "Макароны", "text": "на 100г 350 ккал б12 ж1.5 у70 в сухом виде", "want": { "basis": "per100", "kcal": 350, "protein": 12, "fat": 1.5, "carbs": 70, "state": "dry" } },
+  { "id": "scoop", "for": "Протеин", "text": "скуп 33г", "want": { "unitKey": "scoop", "unitGrams": 33 } },
+  { "id": "kcal-protein-only", "for": "Творог", "text": "калорийность 98, белки 11,1", "want": { "basis": "per100", "kcal": 98, "protein": 11.1, "fat": null, "carbs": null } },
+  { "id": "nothing", "for": "Творог", "text": "не знаю", "want": { "basis": null, "kcal": null, "protein": null, "unitKey": null } },
+  { "id": "kj", "for": "Йогурт", "text": "500 кДж, белок 5 г", "want": { "kcal": 119.5, "protein": 5 } },
+  { "id": "banana-per-piece", "for": "Банан", "text": "один банан 105 ккал", "want": { "basis": "per_unit", "kcal": 105, "unitKey": "piece" } }
+]

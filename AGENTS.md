@@ -1,0 +1,117 @@
+# KBJU bot — guide for agents
+
+A Telegram bot that counts calories and macros (КБЖУ) from free text: «200г сырой курицы + орзо 50г в сыром виде».
+Users: the owner (a gym-goer in Cyprus) and friends across Europe; the bot speaks Russian and English.
+The owner writes in Russian — answer in Russian. Code, comments and these docs are in English; user-facing texts live in
+`src/bot/i18n.ts`.
+
+Status (2026-11-06): the bot runs locally on the owner's machine with long polling. Done: recognition, onboarding and
+norms, today/week views, own products and dishes, pasted recipes, European food tables. Next: photo input (barcode →
+Open Food Facts, else reading the label with a vision model; 10 photos a day), deploy to Cloudflare Workers + D1,
+then a Telegram Mini App.
+
+## Commands
+
+```bash
+bun install
+bun test                        # all unit and scenario tests: free, no network, ~1 s
+bunx tsc --noEmit -p .          # type check
+bun run bot                     # the bot (needs .env); the OWNER runs it in their terminal — see "Never" below
+bun run try "гречка 200г"       # one phrase through the pipeline (one model call pair)
+bun run try --search "chicken breast raw"   # database search only, no model
+bun run eval                    # 66 phrases on the free model, $0
+bun run eval --cases chicken-orzo,recipe-cinnabon      # a subset
+bun run eval:saved              # saved products and dishes with typos, free
+bun run eval:labels             # reading label values from casual text, free
+bun run oracle                  # checks eval/cases.json against the database, no model
+bun run build:db                # rebuilds data/foods.sqlite from the source tables (downloads ~210 MB once)
+```
+
+A non-free model in any eval needs `--paid` — and the owner's OK first (see Money).
+
+## Layout
+
+- `src/core/` — recognition, nutrition math, norms, days and weeks. No Bun or Node APIs: it moves to Cloudflare Workers as is.
+  - `recognize.ts` — the pipeline (below); `prompts.ts` — all model prompts and JSON schemas; `llm.ts` — OpenRouter client,
+    model specs `model@reasoning#mode`, fallback chains `a+b`; `products.ts` — own products, units, dishes, dry→cooked;
+    `product-info.ts` — label values from free text; `food-repo.ts` — search ranking; `text.ts` — loose word matching.
+- `src/bot/` — the Telegram bot (grammY): `app.ts` handlers, `format.ts` message layout, `i18n.ts` texts (ru + en),
+  `store.ts` data access, `sql.ts` schema and migrations, `onboarding.ts`, `edits.ts` («курица была 250»).
+- `src/local/` — running on this machine: bun:sqlite adapter, `bot-local.ts`, `refresh-foods.ts`.
+- `scripts/build-food-db.ts` — builds `data/foods.sqlite`; `scripts/try.ts`.
+- `eval/` — model evals: `cases.json` (phrases with expected results), `score.ts`, `run.ts`, `saved-run.ts`,
+  `product-run.ts`, `args.ts` (flags and the paid guard). Results go to `eval/results/` (not in git).
+- `data/foods.sqlite` — the food database (in git, 2 MB). `data/bot.sqlite` — the bot's live data (users, meals): never in git, never delete.
+
+## How recognition works
+
+1. **parse** (model): intent (`log`, `info`, `edit_last`, `weight`, `save_product`, `save_recipe`, `recipe`, `other`) and
+   items: label in the user's language, English name, 1–3 search queries, state, grams, count × unit, saved dish name.
+2. **search** (code): SQLite FTS5 over English names of all tables, re-ranked; 6–12 candidates per item.
+3. **pick** (model): one candidate per item, or a saved product of the user, or an estimate per 100 g if nothing fits.
+4. **code** does every number: grams × per 100 g, units, dry→cooked ratios, totals. The model never computes values.
+
+## Product rules — agreed with the owner, do not change without asking
+
+- **Weighed grains are dry.** Grains, rice, pasta, oats, legumes with a written weight and no state («гречка 200г») are
+  dry: people weigh before cooking. Without a weight («тарелка гречки») — a cooked portion. Meat and fish without a
+  state are counted cooked for now; the owner has not decided yet whether weighed meat should be raw.
+- **Food tables:** CoFID (UK) first, then CIQUAL (France), then USDA only for what they lack. CIQUAL's English names are
+  translations: the pick step also gets the French original (`fr`). Known traps are renamed in the build script (CIQUAL
+  "fresh cream cheese" is fromage blanc = quark; CoFID dry grains get ", dry"). Carbs are stored net of fiber.
+- **Saved products and dishes:** the model decides which saved item a phrase means (it sees all of them); code never
+  guesses by spelling, it only vetoes clear misses (`plausiblySame` in `recognize.ts`). One saved product per food: a new
+  one replaces the old. After label values are typed the bot asks «Сохранить это для «X» на будущее?»; switching an entry
+  is «Считать по общей базе» / «Считать по моим данным».
+- **Recipes** (a pasted recipe) are never logged on their own: the bot shows the whole batch, asks how many servings it
+  made, saves the dish per serving and offers to log some. A serving's kcal are exact even if nobody weighs it.
+- **Spices** are one item «Специи»; foods under 20 kcal each are shown together as «Мелочи» (still counted).
+- **Norm** is a range, the same every day (±5 % on a 50 kcal grid, or the user's own). The day starts at 4 am local time.
+  There are no free or cheat days (they were removed on purpose).
+- **Telegram formatting:** HTML only; no `<pre>` (Telegram shows it as a code block with a copy button). Emoji are chosen
+  by code only: the meal by time of day 🍳🍲🍝🌙, fixed section icons, day statuses — never per food.
+- **Onboarding:** the time-zone question (by the user's current clock time) stays as it is.
+- **Access:** a new user waits for the admin's approval; per-user limits per day and per minute.
+
+## Money
+
+- Budget: about $1 a month for the whole bot. Total OpenRouter spend so far: ~$2.02 (mostly model comparisons).
+- **Ask the owner before any run that can cost money**, with the expected cost; afterwards report the actual spend from
+  `https://openrouter.ai/api/v1/key` (`data.usage`), not the sum of `usage.cost` — failed requests are billed too.
+- The free model allows 1 000 requests a day for the whole account, shared with the running bot. A full `bun run eval`
+  takes ~150 of them; don't run evals in loops. When the free limit is gone, the bot falls back to paid DeepSeek.
+
+## Never
+
+- Never write, print or commit API keys or tokens. `.env` is the owner's; they paste keys themselves.
+- Never start the bot yourself while the owner runs it: two instances with one token break each other. After a change,
+  tell the owner to restart it (`Ctrl-C`, `bun run bot`).
+- Never edit the owner's shell profile (`~/.zshrc` etc.).
+- Never change git identity or push anywhere but the owner's personal GitHub (see Git).
+
+## Making changes
+
+- **Every behaviour change gets a test.** Unit tests next to the code in `src/core/*.test.ts`; whole-bot scenarios in
+  `src/bot/bot.test.ts` (fake Telegram API, scripted model — add the parser output for new phrases to `SCRIPT`).
+- **A change to prompts or recognition gets eval cases** in `eval/cases.json` (or the saved/label sets) and a free eval
+  run before and after. Prompts are long, and a fix for one case has broken others before (92 % → 82 % once): compare the
+  whole set, not only the new cases. Never copy an eval phrase into a prompt example.
+- Before you call it done: `bun test`, `bunx tsc --noEmit -p .`, and the free eval when the model's work changed.
+- Food database: change `scripts/build-food-db.ts`, run `bun run build:db`, commit `data/foods.sqlite`. The bot replaces
+  its copy of the foods at the next start (`food_meta.built_at`) and clears the shared alias cache.
+- Bot database schema: `SCHEMA` and `ADDED_COLUMNS` in `src/bot/sql.ts`; `migrate()` must keep existing data.
+- User texts: both languages in `i18n.ts`. Keep them short and concrete; the owner cares about clear button labels.
+- Style: small functions, comments that say why, no new dependencies without a reason. TypeScript strict, Bun.
+
+## Model choice
+
+Default: `nvidia/nemotron-3.5-super-vl:free@off`, falling back to `deepseek/deepseek-v4.1-flash@off` after 10 s or an
+error (90 s for long inputs such as recipes). Change with `KBJU_MODEL`. Last results (2026-11-06): Nemotron 92 % of the
+then 63 phrases at $0, p50 2.7 s; DeepSeek 89 % at ~$0.44 per 1 000 messages. A comparison of seven paid models is in
+`README.md`.
+
+## Git
+
+The repository belongs to the owner's personal account: commits are made as `angryarabianman <londonboy.ilya@gmail.com>`
+(set in this repository's `.git/config`). The machine's global git and `gh` login are the owner's WORK account — never use
+them for this project, never change the local identity, never push to a remote other than the personal one.
