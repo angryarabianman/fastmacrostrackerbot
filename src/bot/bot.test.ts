@@ -58,6 +58,9 @@ Object.assign(SCRIPT, {
   "полпачки творога": parse({
     items: [item({ label: "Творог", name_en: "cottage cheese", search: ["cottage cheese"], grams: 90, grams_estimated: true, count: 0.5, unit: "pack" })],
   }),
+  "хлеб тостовый 4 ломтика": parse({
+    items: [item({ label: "Хлеб тостовый", name_en: "white bread toasted", search: ["bread white"], grams: 120, grams_estimated: true, count: 4, unit: "slice" })],
+  }),
   "2 яйца": parse({ items: [item({ label: "Яйцо", name_en: "egg", search: ["egg whole raw"], grams: 100, grams_estimated: true, count: 2, unit: "piece" })] }),
   "запомни: творог Простоквашино 5% — 121 ккал Б 18 Ж 5 на 100г, пачка 180г": parse({ intent: "save_product", product_name: "Творог Простоквашино 5%" }),
   "запомни: творог Простоквашино 5% — 130 ккал Б 20 Ж 5 на 100г": parse({ intent: "save_product", product_name: "Творог Простоквашино 5%" }),
@@ -131,14 +134,16 @@ const PRODUCT_SCRIPT: Record<string, Record<string, unknown>> = {
   "for: Творожный сыр\n116 ккал Б 6 Ж 7 У 5 на 100г": { basis: "per100", kcal: 116, protein: 6, fat: 7, carbs: 5 },
   "for: Творожный сыр\nна упаковке 1 состав": {},
   // the model once invented "60 g" here; the reader must drop it because 60 is not in the text
-  "for: Яйцо\nяйцко 6 белкоу": { name: "Яйцо", name_en: "egg", unit_key: "piece", unit_grams: 60 },
-  "for: Яйцо\nяйцо 6 белка": { name: "Яйцо", name_en: "egg", basis: "per_unit", protein: 6, unit_key: "piece", typical_unit_grams: 50 },
+  "for: Яйцо\ncounted in: piece\nяйцко 6 белкоу": { name: "Яйцо", name_en: "egg", unit_key: "piece", unit_grams: 60 },
+  "for: Яйцо\ncounted in: piece\nяйцо 6 белка": { name: "Яйцо", name_en: "egg", basis: "per_unit", protein: 6, unit_key: "piece", typical_unit_grams: 50 },
   "запомни: творог Простоквашино 5% — 121 ккал Б 18 Ж 5 на 100г, пачка 180г": {
     name: "Творог Простоквашино 5%", name_en: "cottage cheese 5%", basis: "per100", kcal: 121, protein: 18, fat: 5, unit_key: "pack", unit_grams: 180,
   },
   "запомни: творог Простоквашино 5% — 130 ккал Б 20 Ж 5 на 100г": {
     name: "Творог Простоквашино 5%", name_en: "cottage cheese 5%", basis: "per100", kcal: 130, protein: 20, fat: 5,
   },
+  // the reader is told the entry is counted in slices; if it still says «piece», the bot keeps the slice anyway
+  "for: Хлеб тостовый\ncounted in: slice\nВ 100 граммах: б 7.8 ж 1.4 у 49\n1 шт=23 г": { basis: "per100", protein: 7.8, fat: 1.4, carbs: 49, unit_key: "piece", unit_grams: 23 },
   "мои яйца по 60г": { name: "Яйцо", name_en: "egg", unit_key: "piece", unit_grams: 60 },
   "запомни: макароны Barilla 350 ккал Б 12 Ж 1,5 У 70 на 100г": {
     name: "Макароны Barilla", name_en: "pasta", basis: "per100", kcal: 350, protein: 12, fat: 1.5, carbs: 70,
@@ -820,6 +825,17 @@ describe("food", () => {
       await tap(FRIEND, `mi:${mealId}:0`);
       const fixed = last(await say(FRIEND, "яйцо 6 белка"));
       expect(fixed.text).toMatch(/<code>≈\d+ ккал · Б 12 ·/); // 2 eggs × 6 g protein
+    });
+
+    test("«1 шт=23 г» for «4 ломтика» of bread: 4 × 23 g, and the saved slice weight is used next time", async () => {
+      const card = last(await say(FRIEND, "хлеб тостовый 4 ломтика"));
+      const mealId = Number(buttons(card)[0].split(":")[2]);
+      await tap(FRIEND, `mi:${mealId}:0`);
+      const fixed = last(await say(FRIEND, "В 100 граммах: б 7.8 ж 1.4 у 49\n1 шт=23 г"));
+      expect(fixed.text).toContain("<b>Хлеб тостовый</b> · 4 ломт. · 92 г");
+      const save = buttons(fixed).find((b) => b.startsWith("pd:save:"))!;
+      expect(last(await tap(FRIEND, save)).text).toContain("1 ломт. = 23 г");
+      expect(last(await say(FRIEND, "хлеб тостовый 4 ломтика")).text).toContain("<b>Хлеб тостовый</b> · 4 ломт. · 92 г");
     });
 
     test("/help explains how to save a product and a dish", async () => {

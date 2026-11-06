@@ -16,7 +16,7 @@ import * as onboarding from "./onboarding";
 import type { Sql } from "./sql";
 import { type Alternative, createStore, type Meal, type MealItem, personalSource, type StatEvent, toMealItem, type User } from "./store";
 import { parseProductInfo } from "../core/product-info";
-import { applyFactor, gramsFor, type Ingredient, infoToProduct, needsCookedConversion, type Product, recipeNutrition } from "../core/products";
+import { applyFactor, findUnit, gramsFor, type Ingredient, infoToProduct, needsCookedConversion, type Product, recipeNutrition, unitForEntry } from "../core/products";
 import { rounded, scale } from "../core/nutrition";
 
 export interface BotConfig {
@@ -601,7 +601,7 @@ export function createBot(cfg: BotConfig) {
 
     let info;
     try {
-      const r = await parseProductInfo(cfg.llm, text, item.label);
+      const r = await parseProductInfo(cfg.llm, text, item.label, item.count ? item.unit : null);
       await s.recordCall(u.id, dayKey(at, u.tz), at.getTime(), r.usage.cost);
       info = r.info;
     } catch (e) {
@@ -610,6 +610,8 @@ export function createBot(cfg: BotConfig) {
       return fail(t.failed);
     }
     if (info.basis === null && !info.unit) return fail(t.noProductInfo);
+    // the model is told the entry's unit; this only backs it up when it still says «шт» about «4 ломтика»
+    if (info.unit && item.count) info = { ...info, unit: unitForEntry(info.unit, item.unit ?? null) };
 
     // the entry's current values fill in whatever the label does not say; values "per piece" use this entry's piece weight
     const pieceWeight = item.count ? item.grams / item.count : !item.grams_estimated ? item.grams : (info.typical_unit_grams ?? null);
@@ -629,7 +631,7 @@ export function createBot(cfg: BotConfig) {
     if (prod.units.length && item.count && item.unit) {
       const grams = gramsFor(item.count, item.unit, prod.units);
       if (grams !== null) {
-        const unit = prod.units.find((x) => x.key === item.unit);
+        const unit = findUnit(item.unit, prod.units);
         Object.assign(next, { grams, grams_estimated: false, unit_grams_known: unit ? unit.grams !== null : true });
       }
     }

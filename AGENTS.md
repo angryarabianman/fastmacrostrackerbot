@@ -109,6 +109,10 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
 - **A change to prompts or recognition gets eval cases** in `eval/cases.json` (or the saved/label sets) and a free eval
   run before and after. Prompts are long, and a fix for one case has broken others before (92 % → 82 % once): compare the
   whole set, not only the new cases. Never copy an eval phrase into a prompt example.
+- **A user's complaint about how a message was understood becomes an eval case with their exact words**, even when
+  the fix is in code only: wrong food, grams, units, intent, or a model answer the code then mapped wrongly (once
+  «1 шт = 23 г» typed for «4 ломтика» kept the guessed slice weight). The eval misses such phrases until someone hits them.
+  Complaints that have nothing to do with reading text (a broken button, a crash, a slow reply) get a test, not an eval case.
 - Before you call it done: `bun test`, `bunx tsc --noEmit -p .`, and the free eval when the model's work changed.
 - Food database: change `scripts/build-food-db.ts`, run `bun run build:db`, commit `data/foods.sqlite`. The bot replaces
   its copy of the foods at the next start (`food_meta.built_at`) and clears the shared alias cache.

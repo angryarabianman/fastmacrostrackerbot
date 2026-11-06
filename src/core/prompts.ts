@@ -260,6 +260,9 @@ that nutrient. A line starting with "for:" names the product the message is abou
   "скуп 33 г" → scoop 33; "батончик 40 г" → piece 40; "ломтик 25 г" → slice 25; "порция 250 г" → serving 250.
   Values per unit without a weight ("батончик 210 ккал") → that unit_key with unit_grams null. No unit mentioned → both null.
   unit_grams only when a weight (г, g, гр, грамм, кг) is written for the unit — never a nutrient value or a count.
+- A line "counted in: <unit>" says how the user counted this food in the meal (slices, scoops, pieces). A weight written for
+  one item in any words ("штука 30 г", "одна весит 30", "1 печенье 30 г") is the weight of one such unit: return that unit_key.
+  The line never hides a weight: a whole pack or package keeps its own unit, "упаковка 400 г" → pack 400, as usual.
 - A countable food (egg, bar, banana, cookie, slice, scoop) named in the singular next to values ("яйцо 6 белка",
   "один банан 105 ккал") means values for ONE unit: basis "per_unit", unit_key "piece" (or scoop/slice), unit_grams null.
 - typical_unit_grams: only when values are per unit and unit_grams is null — your estimate of one unit's edible weight

@@ -29,13 +29,17 @@ const num = (x: unknown, max: number) => {
 
 /**
  * Free text about the user's own product ("в 100 г: 120 ккал Б 20 Ж 5 У 3", "1 шт = 60 г", "пачка 180 г") → fields.
- * `forLabel` is the product the text is about, when it comes from editing an item of a meal.
+ * `forLabel` is the product the text is about, when it comes from editing an item of a meal; `countedIn` is the unit
+ * that item is counted in, so the model can tell that «1 шт = 23 г» about «4 ломтика» is the weight of a slice.
  */
-export async function parseProductInfo(llm: LlmClient, text: string, forLabel?: string): Promise<{ info: ProductInfo; usage: Usage }> {
+export async function parseProductInfo(
+  llm: LlmClient, text: string, forLabel?: string, countedIn?: UnitKey | null,
+): Promise<{ info: ProductInfo; usage: Usage }> {
+  const about = forLabel ? `for: ${forLabel}\n${countedIn ? `counted in: ${countedIn}\n` : ""}` : "";
   const r = await llm.json<Raw>({
     step: "parse",
     system: PRODUCT_SYSTEM,
-    user: forLabel ? `for: ${forLabel}\n${text}` : text,
+    user: about + text,
     schemaName: "product",
     schema: PRODUCT_SCHEMA,
     maxTokens: 300,

@@ -10,5 +10,11 @@
   { "id": "kcal-protein-only", "for": "Творог", "text": "калорийность 98, белки 11,1", "want": { "basis": "per100", "kcal": 98, "protein": 11.1, "fat": null, "carbs": null } },
   { "id": "nothing", "for": "Творог", "text": "не знаю", "want": { "basis": null, "kcal": null, "protein": null, "unitKey": null } },
   { "id": "kj", "for": "Йогурт", "text": "500 кДж, белок 5 г", "want": { "kcal": 119.5, "protein": 5 } },
-  { "id": "banana-per-piece", "for": "Банан", "text": "один банан 105 ккал", "want": { "basis": "per_unit", "kcal": 105, "unitKey": "piece" } }
+  { "id": "banana-per-piece", "for": "Банан", "text": "один банан 105 ккал", "want": { "basis": "per_unit", "kcal": 105, "unitKey": "piece" } },
+  { "id": "slice-as-piece", "for": "Хлеб тостовый", "counted": "slice", "text": "В 100 граммах: б 7.8 ж 1.4 у 49\n1 шт=23 г", "want": { "basis": "per100", "protein": 7.8, "fat": 1.4, "carbs": 49, "unitKey": "slice", "unitGrams": 23 } },
+  { "id": "slice-as-toast", "for": "Хлеб тостовый", "counted": "slice", "text": "1 тост 23 грамма", "want": { "unitKey": "slice", "unitGrams": 23 } },
+  { "id": "slice-as-chunk", "for": "Сыр", "counted": "slice", "text": "один кусок 20г", "want": { "unitKey": "slice", "unitGrams": 20 } },
+  { "id": "slice-entry-pack", "for": "Хлеб тостовый", "counted": "slice", "text": "пачка 500 г", "want": { "unitKey": "pack", "unitGrams": 500 } },
+  { "id": "scoop-as-piece", "for": "Протеин", "counted": "scoop", "text": "1шт 33 г", "want": { "unitKey": "scoop", "unitGrams": 33 } },
+  { "id": "piece-entry", "for": "Яйцо", "counted": "piece", "text": "одно яйцо весит 55 г", "want": { "unitKey": "piece", "unitGrams": 55 } }
 ]

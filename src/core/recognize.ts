@@ -1,7 +1,7 @@
 import { type AliasStore, aliasKey, type FoodRepo } from "./food-repo";
 import type { LlmClient } from "./llm";
 import { isPlausible, rounded, scale, sum, ZERO } from "./nutrition";
-import { applyFactor, cookedFactor, gramsFor, type LabelState, needsCookedConversion, UNIT_KEYS } from "./products";
+import { applyFactor, cookedFactor, findUnit, gramsFor, type LabelState, needsCookedConversion, UNIT_KEYS } from "./products";
 import { PARSE_SCHEMA, PARSE_SYSTEM, PICK_SCHEMA, PICK_SYSTEM } from "./prompts";
 import { coversWords, coversWordsLoosely, sharesWord } from "./text";
 import {
@@ -262,7 +262,7 @@ async function makePersonal(
     if (fromUnits !== null) {
       grams = fromUnits;
       gramsEstimated = false;
-      const unit = own.units.find((u) => u.key === item.unit) ?? own.units.find((u) => u.key === "serving");
+      const unit = findUnit(item.unit, own.units);
       unitGramsKnown = unit?.grams !== null;
     }
   }

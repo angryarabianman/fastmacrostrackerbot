@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  applyFactor, completeNutrients, cookedFactor, gramsFor, infoToProduct, mergeUnits, needsCookedConversion,
+  applyFactor, completeNutrients, cookedFactor, gramsFor, infoToProduct, mergeUnits, needsCookedConversion, unitForEntry,
   type ProductInfo, recipeNutrition,
 } from "./products";
 
@@ -100,9 +100,23 @@ describe("amounts", () => {
     expect(gramsFor(0.5, "pack", units)).toBe(90);
     expect(gramsFor(1, "scoop", units)).toBeNull(); // unknown unit: keep the model's estimate
   });
+  test("a slice and a piece stand in for each other; a pack and a scoop do not", () => {
+    expect(gramsFor(4, "slice", [{ key: "piece", grams: 23 }])).toBe(92); // saved as «1 шт», eaten as «4 ломтика»
+    expect(gramsFor(2, "piece", [{ key: "slice", grams: 23 }])).toBe(46);
+    expect(gramsFor(2, "slice", [{ key: "slice", grams: 25 }, { key: "piece", grams: 400 }])).toBe(50); // exact wins
+    expect(gramsFor(1, "slice", [{ key: "pack", grams: 500 }])).toBeNull();
+    expect(gramsFor(1, "slice", [{ key: "serving", grams: 450 }])).toBeNull(); // a slice of a dish is not a serving
+  });
   test("a dish is counted in servings", () => {
     expect(gramsFor(1, "serving", [{ key: "serving", grams: 450 }])).toBe(450);
     expect(gramsFor(1, null, [{ key: "serving", grams: 450 }])).toBe(450); // "мой коктейль" = one serving
+  });
+  test("«1 шт = 23 г» typed for «4 ломтика» is the weight of one slice; a pack stays a pack", () => {
+    expect(unitForEntry({ key: "piece", grams: 23 }, "slice")).toEqual({ key: "slice", grams: 23 });
+    expect(unitForEntry({ key: "piece", grams: 30 }, "scoop")).toEqual({ key: "scoop", grams: 30 });
+    expect(unitForEntry({ key: "pack", grams: 500 }, "slice")).toEqual({ key: "pack", grams: 500 });
+    expect(unitForEntry({ key: "piece", grams: 60 }, "pack")).toEqual({ key: "piece", grams: 60 });
+    expect(unitForEntry({ key: "piece", grams: 60 }, null)).toEqual({ key: "piece", grams: 60 });
   });
 });
 

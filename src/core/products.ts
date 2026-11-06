@@ -150,9 +150,34 @@ export function mergeUnits(old: Unit[], fresh: Unit[]): Unit[] {
   return [...byKey.values()];
 }
 
+/** Units that mean "one item" of a food; a pack is many items and never stands for one. */
+const SINGLE: UnitKey[] = ["piece", "slice", "scoop", "serving"];
+
+/**
+ * A unit typed for an entry of a meal. People answer "1 шт = 23 г" about an entry counted in slices («4 ломтика»):
+ * the weight is of one item of that entry, so it is kept under the entry's unit and the entry's count applies.
+ */
+export function unitForEntry(given: Unit, entryUnit: UnitKey | null): Unit {
+  if (!entryUnit || given.key === entryUnit) return given;
+  return SINGLE.includes(given.key) && SINGLE.includes(entryUnit) ? { ...given, key: entryUnit } : given;
+}
+
+/**
+ * The saved unit an amount is counted in. A slice of bread is its piece and the other way round (saved as «1 шт»,
+ * eaten as «4 ломтика»); a plain count of a dish is its serving.
+ */
+export function findUnit(unit: UnitKey | null, units: Unit[]): Unit | undefined {
+  const by = (k: UnitKey) => units.find((x) => x.key === k);
+  const exact = unit ? by(unit) : undefined;
+  if (exact) return exact;
+  if (unit === "slice") return by("piece");
+  if (unit === "piece") return by("slice") ?? by("serving");
+  return unit === null ? by("serving") : undefined;
+}
+
 /** Grams for "2 шт" / "полпачки": count × unit weight; per-unit products without a weight count 100 g a unit. */
 export function gramsFor(count: number, unit: UnitKey | null, units: Unit[]): number | null {
-  const u = units.find((x) => x.key === unit) ?? (unit === null || unit === "piece" ? units.find((x) => x.key === "serving") : undefined);
+  const u = findUnit(unit, units);
   if (!u) return null;
   return count * (u.grams ?? 100);
 }
