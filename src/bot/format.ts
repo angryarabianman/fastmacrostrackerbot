@@ -50,23 +50,27 @@ export const macrosLine = (lang: Lang, n: Pick<Nutrients, "protein" | "fat" | "c
 const isEstimate = (i: MealItem) => i.match === "estimate" || i.match === "none" || Boolean(i.approx);
 
 /** "200 г", "≈120 г", "2 шт · 120 г", or just "1 шт" when the label is per piece and its weight is unknown. */
-function amountText(lang: Lang, i: MealItem): string {
+export function amountText(lang: Lang, i: MealItem): string {
   const t = texts(lang);
-  const grams = `${i.grams_estimated ? "≈" : ""}${num(lang, i.grams)} ${t.g}`;
+  // millilitres stay millilitres when the user wrote them; grams = ml is the parser's (and the tables') assumption
+  const grams = `${i.grams_estimated ? "≈" : ""}${num(lang, i.grams)} ${i.measure === "ml" ? t.ml : t.g}`;
+  if (i.count && (i.measure === "tbsp" || i.measure === "tsp")) return `${num(lang, i.count, 2)} ${t.spoons[i.measure]} · ${grams}`;
   if (!i.count || !i.unit) return grams;
   const counted = `${num(lang, i.count, 2)} ${t.units[i.unit]}`;
   return i.unit_grams_known === false ? counted : `${counted} · ${grams}`;
 }
 
-function itemBlock(lang: Lang, i: MealItem): string {
+export function itemBlock(lang: Lang, i: MealItem, per100 = false): string {
   const t = texts(lang);
-  const tot = itemTotal(i);
+  if (i.components?.length) return `<b>${esc(i.label)}</b> · ${amountText(lang, i)}\n\n` + i.components.map((x) => itemBlock(lang, x, per100)).join("\n\n");
+  const tot = per100 && i.unit_grams_known !== false ? i.per100 : itemTotal(i);
   const approx = isEstimate(i) ? "≈" : "";
   // say where the numbers come from when they are the user's own
   const source = i.match === "personal" ? `\n<i>${t.savedMark}</i>` : "";
   return (
     `<b>${esc(i.label)}</b> · ${amountText(lang, i)}\n` +
-    `<code>${approx}${num(lang, tot.kcal)} ${t.kcal} · ${macrosLine(lang, tot)}</code>` +
+    `<code>${approx}${num(lang, tot.kcal)} ${t.kcal} · ${t.macros(num(lang, tot.protein, 1), num(lang, tot.fat, 1), num(lang, tot.carbs, 1))}</code>` +
+    (per100 && i.unit_grams_known === false ? `\n<i>${t.editor.noPer100}</i>` : "") +
     source
   );
 }
@@ -95,17 +99,6 @@ function sumOf(items: MealItem[]): Nutrients {
   return z;
 }
 
-/** «Мелочи · специи, лук, чеснок» with their summed values. */
-function minorBlock(lang: Lang, minor: MealItem[]): string {
-  const t = texts(lang);
-  const tot = sumOf(minor);
-  const r = (x: number) => Math.round(x);
-  return (
-    `<b>${t.minor}</b> · ${esc(minor.map((i) => lowerFirst(i.label)).join(", "))}\n` +
-    `<code>${minor.some(isEstimate) ? "≈" : ""}${num(lang, r(tot.kcal))} ${t.kcal} · ${macrosLine(lang, { protein: r(tot.protein), fat: r(tot.fat), carbs: r(tot.carbs) })}</code>`
-  );
-}
-
 function cardHeader(lang: Lang, kind: CardKind, time?: string): string {
   const t = texts(lang);
   if (kind === "info" || !time) return `🔎 <b>${t.info}</b>`;
@@ -114,14 +107,15 @@ function cardHeader(lang: Lang, kind: CardKind, time?: string): string {
   return `${meal.icon} <b>${kind === "logged" ? t.logged(name) : t.edited(name)}</b> · ${time}`;
 }
 
-export function mealCard(lang: Lang, kind: CardKind, items: MealItem[], total: Nutrients, time?: string): string {
+export function mealCard(lang: Lang, kind: CardKind, items: MealItem[], total: Nutrients, time?: string, per100 = false): string {
   const t = texts(lang);
   const { main, minor } = splitMinor(items);
   const parts = [
     cardHeader(lang, kind, time),
-    [...main.map((i) => itemBlock(lang, i)), ...(minor.length ? [minorBlock(lang, minor)] : [])].join("\n\n"),
+    ...(per100 ? [`<i>${t.editor.modePer100}</i>`] : []),
+    [...main.map((i) => itemBlock(lang, i, per100)), ...(minor.length ? [`<b>${t.minor}</b>\n\n${minor.map((i) => itemBlock(lang, i, per100)).join("\n\n")}`] : [])].join("\n\n"),
   ];
-  if (items.length > 1 || kind !== "info") {
+  if (items.length > 1 || items.some((i) => i.components?.length) || kind !== "info") {
     parts.push(`<blockquote><b>${t.total}: ${num(lang, total.kcal)} ${t.kcal}</b>\n${macrosLine(lang, total)}</blockquote>`);
   }
   if (items.some(isEstimate)) parts.push(`<i>${t.estimateNote}</i>`);

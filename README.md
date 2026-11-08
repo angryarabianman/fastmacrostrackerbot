@@ -10,15 +10,32 @@ Project rules, architecture and how to make changes: [AGENTS.md](AGENTS.md).
 ## Features
 
 - **Logging food in free text**, Russian or English, typos included. A card with macros per food and the day's total.
-  Small items (spices, onion, garlic) share one line «Мелочи».
+  Every ingredient is visible, including small items grouped under «Мелочи». A «КБЖУ на 100 г» / «КБЖУ на порцию» switch changes
+  all ingredient values without changing the consumed total.
 - **Questions without logging:** «сколько ккал в 100г гречки?», «а в шаурме сколько?» — with a «Записать» button.
 - **Corrections:** «курица была 250», «не рис а гречка», «забыл добавить соус 20г», or the «Изменить» button.
+  The button opens ingredients with «КБЖУ» on the left and «Количество» on the right, plus «Удалить» and «Добавить продукт».
+  Amounts accept grams or a count; unit weights are edited separately. Macros have an explicit per-100-g or per-unit basis,
+  accept one to four numbers in calorie/protein/fat/carb order («90 20» changes calories and protein),
+  a minus sign for skipped fields («90 - 1 0»), and show a preview before «Применить». Named values are also accepted.
+  Omitted fields stay unchanged. Both flows run without a model. Input uses ordinary messages without ForceReply;
+  the macro preview keeps input open until Apply or Cancel, and new values replace the unsaved preview.
+  «Ввести заново» opens a fresh input; «- - - -» keeps all original values without saving changes.
+  Errors describe the invalid field or input mode. Optional replies to a question or its error are accepted;
+  explicit replies to closed questions and stale buttons cannot edit another item.
+  Editing has no time limit. Old buttons refresh the current composition rather than replaying an outdated action.
+  Changes and deletions can be undone.
+  Quantity questions show the product, its current amount and input examples, without nutrition blocks.
+  Product menus show nutrition once; meal cards keep the switch between per-100-g and consumed amounts.
 - **Profile and norm:** sex, age, height, weight, gym sessions, activity, goal → a daily calorie range and macros.
   A custom norm can be set. The day starts at 4 am local time.
 - **/today and /week:** what was eaten today, day statuses for the week, the average.
 - **Own products:** values from a package («120 ккал Б 20 Ж 5 У 3»), the weight of a piece or a pack.
   One saved product per food.
 - **Own dishes:** «💾 Сохранить как блюдо» under an entry, or «запомни блюдо мой коктейль: …». Then the name is enough.
+  `/products` opens saved products and dish cards. A dish shows its ingredients and lets you choose servings and log them.
+  Library edits affect future servings; logged meals keep their ingredient snapshots. Updating a saved dish from a meal
+  requires the separate «Обновить сохранённое блюдо» action.
 - **Recipes:** a pasted recipe (e.g. from Instagram) is not logged: the bot counts the whole batch, asks how many servings
   it made, saves the dish per serving and offers to log what was eaten.
 - **Access:** a new user waits for the admin's approval; message limits per day and per minute.
@@ -42,6 +59,12 @@ ADMIN_TELEGRAM_ID=...        # if missing, the bot prints it in reply to /start
 bun run bot      # the bot on this machine (long polling); Ctrl-C stops it. Never run two copies with one token.
 bun test         # all tests, free, ~1 s
 ```
+
+Telegram requests have a 15-second deadline; polling holds for up to 10 seconds before reconnecting.
+Button acknowledgements have a separate 2-second deadline. An expired or failed acknowledgement does not cancel
+the action, which still checks entry ownership and revision. Slow handlers (3 seconds or more) are recorded in
+the admin's problem history with total duration and time spent on each Telegram API method, without request payloads.
+Polling network failures are logged separately in the terminal.
 
 The food database `data/foods.sqlite` is in the repository. To rebuild it: `bun run build:db` (downloads ~210 MB of
 source tables once). The bot picks up the new database at its next start.

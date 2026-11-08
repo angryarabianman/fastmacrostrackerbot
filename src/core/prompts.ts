@@ -115,11 +115,14 @@ Reply with JSON only, matching the schema.
 - count and unit: when the amount is counted, also give it as count × unit: "2 яйца" → 2 "piece"; "полпачки творога" → 0.5 "pack";
   "скуп протеина" → 1 "scoop"; "2 ломтика хлеба" → 2 "slice"; a portion/plate/glass of a dish or one of the user's own dishes
   ("мой коктейль", "тарелка борща") → 1 "serving". For grams, ml or uncountable amounts both are null. grams stays your estimate.
-- A dish the user calls their own ("мой коктейль", "мой завтрак", "мамин борщ") is ONE item with dish null; label = that name.
-- dish: for composite dishes (shawarma, gyros in pita, souvlaki, burger, pizza, plov, borscht, dumplings, stuffed vine leaves, salads…)
-  either keep a single item when it is a standard product a database is likely to have (e.g. "big mac", "pizza margherita slice"),
-  or decompose into main ingredients with typical weights; put the dish name in "dish" for every ingredient. If the user gives the
-  total weight of a dish, split it across ingredients. Otherwise dish is null.
+- A dish the user calls their own ("мой коктейль", "мой завтрак", "мамин борщ"), without listing its composition, is ONE item
+  with dish null; label = that name.
+- dish: when the user lists the components of a dish, output ONLY those components, one item each, with the dish name in
+  "dish". The dish title is a group, NEVER an additional item or a replacement for its components. This applies to bare lists
+  without punctuation or amounts too; estimate missing amounts. A named base product with additions still counts as a component.
+  Only when no composition is listed, keep a standard database dish whole (e.g. "big mac", "pizza margherita slice"),
+  or decompose a dish into typical ingredients. If only a total dish weight is given, split it across the components.
+  Otherwise dish is null.
 - saved_dish: null, unless the item is one of the user's saved dishes listed at the end of this prompt.
 - label_text: the user's own nutrition values for THIS food (from its package or label: kcal, protein, fat, carbs, per 100 g,
   per piece or per pack), copied word for word from the message, e.g. "на 100г 250 ккал Б 12 Ж 18 У 9". null when the user

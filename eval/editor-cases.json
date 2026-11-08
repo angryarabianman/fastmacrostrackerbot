@@ -1,0 +1,14 @@
+[
+  { "id": "shrimp-mixed-unit-and-macros", "text": "1шт = 30г, кбжу 90 20 1 0", "basis": "per100", "want": null },
+  { "id": "shrimp-per100-explicit-fields", "text": "90 ккал Б 20", "basis": "per100", "want": { "kcal": 90, "protein": 20 } },
+  { "id": "calories-only", "text": "90 ккал", "basis": "per100", "want": { "kcal": 90 } },
+  { "id": "all-four-positional", "text": "90 20 1 0", "basis": "per100", "want": { "kcal": 90, "protein": 20, "fat": 1, "carbs": 0 } },
+  { "id": "two-positional-values", "text": "90 20", "basis": "per100", "want": { "kcal": 90, "protein": 20 } },
+  { "id": "one-positional-value", "text": "90", "basis": "per100", "want": { "kcal": 90 } },
+  { "id": "three-positional-values", "text": "90 20 1", "basis": "per100", "want": { "kcal": 90, "protein": 20, "fat": 1 } },
+  { "id": "skipped-protein", "text": "90 — 1 0", "basis": "per100", "want": { "kcal": 90, "fat": 1, "carbs": 0 } },
+  { "id": "minus-skips-protein", "text": "90 - 1 0", "basis": "per100", "want": { "kcal": 90, "fat": 1, "carbs": 0 } },
+  { "id": "reported-all-skipped", "text": "- - - -", "basis": "per100", "want": {} },
+  { "id": "reported-calories-with-skips", "text": "90 - - -", "basis": "per100", "want": { "kcal": 90 } },
+  { "id": "english-partial", "text": "90 kcal P 20", "basis": "per100", "want": { "kcal": 90, "protein": 20 } }
+]

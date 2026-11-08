@@ -21,7 +21,7 @@ bunx tsc --noEmit -p .          # type check
 bun run bot                     # the bot (needs .env); the OWNER runs it in their terminal — see "Never" below
 bun run try "гречка 200г"       # one phrase through the pipeline (one model call pair)
 bun run try --search "chicken breast raw"   # database search only, no model
-bun run eval                    # 73 phrases on the free model, $0
+bun run eval                    # 82 phrases on the free model, $0
 bun run eval --cases chicken-orzo,recipe-cinnabon      # a subset
 bun run eval:saved              # saved products and dishes with typos, free
 bun run eval:labels             # reading label values from casual text, free

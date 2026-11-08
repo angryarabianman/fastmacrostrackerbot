@@ -71,5 +71,14 @@
   {"id": "log-label-per-bar-en", "text": "had a protein bar, 210 kcal per bar, 20g protein", "intent": "log", "items": [{"match": ["protein|cereal bar|snack bar|granola bar"], "label_text": true, "allow_estimate": true}]},
   {"id": "edit-values", "text": "а у сыра на самом деле белки 10 жиры 22 углеводы 2", "intent": "edit_last", "edits": [{"action": "values", "target": "сыр"}]},
   {"id": "edit-add-and-values", "text": "добавь банан, и у творога Б 18 Ж 5 У 3 на 100г", "intent": "edit_last", "edits": [{"action": "add", "item": {"match": ["banana"]}}, {"action": "values", "target": "твор"}]},
-  {"id": "edit-values-no-name", "text": "там на самом деле 250 ккал на 100 г", "intent": "edit_last", "edits": [{"action": "values"}]}
+  {"id": "edit-values-no-name", "text": "там на самом деле 250 ккал на 100 г", "intent": "edit_last", "edits": [{"action": "values"}]},
+  {"id": "fix-retyped-meal", "text": "Бульдаг: бульдаг 130, креветки 100 грамм, две ложки кукурузы, шпинат сверху, немного молока, сыр 40 г", "fixing": ["Бульдаг · 130 g", "Креветки · 100 g", "Кукуруза · 30 g", "Шпинат · 30 g", "Молоко · 50 g"], "intent": "log", "items": [{"match": ["shrimp|prawn"], "grams": 100}, {"match": ["cheese"], "grams": 40}], "allow_extra": true},
+  {"id": "fix-add", "text": "сыр 40 г", "fixing": ["Бульдаг · 130 g", "Креветки · 100 g", "Кукуруза · 30 g", "Шпинат · 30 g", "Молоко · 50 g"], "intent": "edit_last", "edits": [{"action": "add", "item": {"match": ["cheese"], "grams": 40}}]},
+  {"id": "fix-grams", "text": "креветок было 150", "fixing": ["Бульдаг · 130 g", "Креветки · 100 g", "Кукуруза · 30 g", "Шпинат · 30 g", "Молоко · 50 g"], "intent": "edit_last", "edits": [{"action": "set_grams", "target": "кревет", "grams": 150}]},
+  {"id": "fix-remove", "text": "без молока", "fixing": ["Бульдаг · 130 g", "Креветки · 100 g", "Кукуруза · 30 g", "Шпинат · 30 g", "Молоко · 50 g"], "intent": "edit_last", "edits": [{"action": "remove", "target": "молок"}]},
+  {"id": "fix-grams-en", "text": "the cheese was 30g", "fixing": ["Chicken breast, raw · 200 g", "Cheese · 40 g"], "intent": "edit_last", "edits": [{"action": "set_grams", "target": "cheese", "grams": 30}]},
+  {"id": "shrimp-raw-dish-title", "text": "Бульдаг с креветками: креветки 100 грамм, две ложки кукурузы, шпинат сверху, молоко", "intent": "log", "items": [{"match": ["shrimp|prawn", "raw"], "grams": 100}], "items_count": [5, 6], "allow_extra": true},
+  {"id": "sandwich-explicit-ingredients", "text": "бутер ветчина сыр хлеб", "intent": "log", "items_count": [3, 3], "items": [{"match": ["ham"]}, {"match": ["cheese"]}, {"match": ["bread"]}]},
+  {"id": "sandwich-explicit-weights", "text": "бутерброд: хлеб 60г, ветчина 40г, сыр 20г", "intent": "log", "items_count": [3, 3], "items": [{"match": ["bread"], "grams": 60}, {"match": ["ham"], "grams": 40}, {"match": ["cheese"], "grams": 20}]},
+  {"id": "wrap-explicit-ingredients-en", "text": "wrap: tortilla chicken lettuce tomato", "intent": "log", "items_count": [4, 4], "items": [{"match": ["tortilla|wrap"]}, {"match": ["chicken"]}, {"match": ["lettuce"]}, {"match": ["tomato"]}]}
 ]

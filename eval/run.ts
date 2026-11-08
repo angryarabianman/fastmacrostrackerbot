@@ -60,7 +60,7 @@ for (const model of models) {
     let result: Recognition | null = null;
     let error: string | undefined;
     try {
-      result = await recognize(c.text, { llm, foods });
+      result = await recognize(c.text, { llm, foods, fixing: c.fixing });
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }

@@ -11,6 +11,9 @@ export interface Unit {
   grams: number | null;
 }
 
+/** Label values per unit stay fixed when its measured weight is corrected. */
+export interface UnitNutrition { unit: UnitKey; values: Nutrients }
+
 /** Which state the label values describe. Labels are for the product as sold, so dry/raw unless said otherwise. */
 export type LabelState = "dry" | "raw" | "as_is";
 
@@ -48,6 +51,7 @@ export interface Product {
   base_per100: Nutrients | null;
   state: LabelState;
   units: Unit[];
+  per_unit?: UnitNutrition | null;
   /** recipes: the ingredients as logged */
   recipe: Ingredient[] | null;
   /** recipes: weight of the whole dish (cooked weight if given, else the sum of ingredients) */

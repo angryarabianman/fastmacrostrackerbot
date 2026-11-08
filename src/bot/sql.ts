@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS products (
   base_per100 TEXT,                      -- JSON Nutrients of the closest generic food
   state TEXT NOT NULL,                   -- dry | raw | as_is: what the label values describe
   units TEXT NOT NULL,                   -- JSON Unit[]
+  per_unit TEXT,                         -- JSON UnitNutrition; null means values per 100 g
   recipe TEXT,                           -- JSON Ingredient[] for dishes
   total_grams REAL,
   estimated INTEGER NOT NULL DEFAULT 0,
@@ -95,9 +96,12 @@ CREATE TABLE IF NOT EXISTS product_drafts (
 
 /** Columns added after the first release. ADD COLUMN fails if it exists, so each runs on its own. */
 const ADDED_COLUMNS = [
+  "ALTER TABLE products ADD COLUMN per_unit TEXT",
   "ALTER TABLE users ADD COLUMN target TEXT",          // JSON Range set by the user; null = calculated
   "ALTER TABLE users ADD COLUMN pending_input TEXT",   // JSON: what the next text message answers
   "ALTER TABLE users ADD COLUMN theme TEXT",           // light | dark: the /week picture; null = light
+  "ALTER TABLE users ADD COLUMN pending_edit_at INTEGER", // when pending_edit_meal was set: it lasts FIX_MINUTES
+  "ALTER TABLE users ADD COLUMN recent_info TEXT",      // JSON {meal_id, index, at}: the last product given values with 🏷
 ];
 
 export async function migrate(sql: Sql) {

@@ -24,10 +24,25 @@ const item = (p: Partial<ParsedItem> & Pick<ParsedItem, "name_en" | "label" | "g
 const parse = (p: Partial<ParseResult>): ParseResult => ({ intent: "log", items: [], weight_kg: null, edits: [], product_name: null, total_grams: null, servings: null, ...p });
 
 const SCRIPT: Record<string, ParseResult> = {
+  "бутер ветчина сыр хлеб": parse({
+    items: [
+      item({ label: "Ветчина", name_en: "ham", grams: 40, grams_estimated: true, dish: "Бутерброд" }),
+      item({ label: "Сыр", name_en: "cheddar cheese", grams: 20, grams_estimated: true, dish: "Бутерброд" }),
+      item({ label: "Хлеб", name_en: "white bread", search: ["bread white"], grams: 60, grams_estimated: true, dish: "Бутерброд" }),
+    ],
+  }),
   "200г сырой курицы + орзо 50г": parse({
     items: [
       item({ label: "Куриная грудка, сырая", name_en: "chicken breast", search: ["chicken breast raw"], state: "raw", grams: 200 }),
       item({ label: "Орзо, сухое", name_en: "orzo pasta", search: ["pasta dry"], state: "dry", grams: 50 }),
+    ],
+  }),
+  // the whole meal typed again after «Изменить вес или продукты»: the parser sees a new meal
+  "200г сырой курицы, орзо 60г, сыр 40 г": parse({
+    items: [
+      item({ label: "Куриная грудка, сырая", name_en: "chicken breast", search: ["chicken breast raw"], state: "raw", grams: 200 }),
+      item({ label: "Орзо, сухое", name_en: "orzo pasta", search: ["pasta dry"], state: "dry", grams: 60 }),
+      item({ label: "Сыр", name_en: "cheddar cheese", search: ["cheddar cheese"], grams: 40 }),
     ],
   }),
   "курица была 250": parse({ intent: "edit_last", edits: [{ action: "set_grams", target: "курица", grams: 250, item_index: null }] }),
@@ -57,6 +72,18 @@ Object.assign(SCRIPT, {
   "творог 200г": parse({ items: [item({ label: "Творог", name_en: "cottage cheese", search: ["cottage cheese"], grams: 200 })] }),
   "полпачки творога": parse({
     items: [item({ label: "Творог", name_en: "cottage cheese", search: ["cottage cheese"], grams: 90, grams_estimated: true, count: 0.5, unit: "pack" })],
+  }),
+  "печенье 3 шт": parse({
+    items: [item({ label: "Печенье", name_en: "biscuit", search: ["biscuits"], grams: 36, grams_estimated: true, count: 3, unit: "piece" })],
+  }),
+  "одно печенье 12 грамм": parse({
+    items: [item({ original: "одно печенье 12 грамм", label: "Печенье", name_en: "biscuit", search: ["biscuits"], grams: 12, count: 1, unit: "piece" })],
+  }),
+  "две ложки кукурузы, 300мл молока": parse({
+    items: [
+      item({ original: "две ложки кукурузы", label: "Кукуруза", name_en: "sweetcorn", search: ["sweetcorn"], grams: 30, grams_estimated: true, count: 2, unit: "piece" }),
+      item({ original: "300мл молока", label: "Молоко", name_en: "milk", search: ["milk semi-skimmed"], grams: 300 }),
+    ],
   }),
   "хлеб тостовый 4 ломтика": parse({
     items: [item({ label: "Хлеб тостовый", name_en: "white bread toasted", search: ["bread white"], grams: 120, grams_estimated: true, count: 4, unit: "slice" })],
@@ -144,6 +171,7 @@ const PRODUCT_SCRIPT: Record<string, Record<string, unknown>> = {
   },
   // the reader is told the entry is counted in slices; if it still says «piece», the bot keeps the slice anyway
   "for: Хлеб тостовый\ncounted in: slice\nВ 100 граммах: б 7.8 ж 1.4 у 49\n1 шт=23 г": { basis: "per100", protein: 7.8, fat: 1.4, carbs: 49, unit_key: "piece", unit_grams: 23 },
+  "for: Печенье\ncounted in: piece\nв 100 г: 450 ккал Б 6 Ж 20 У 60": { basis: "per100", kcal: 450, protein: 6, fat: 20, carbs: 60 },
   "мои яйца по 60г": { name: "Яйцо", name_en: "egg", unit_key: "piece", unit_grams: 60 },
   "запомни: макароны Barilla 350 ккал Б 12 Ж 1,5 У 70 на 100г": {
     name: "Макароны Barilla", name_en: "pasta", basis: "per100", kcal: 350, protein: 12, fat: 1.5, carbs: 70,
@@ -154,10 +182,12 @@ const PRODUCT_SCRIPT: Record<string, Record<string, unknown>> = {
 };
 
 let llmCalls = 0;
+let lastParseSystem = "";
 const llm: LlmClient = {
   model: "scripted",
-  async json<T>(req: { step: string; user: string }) {
+  async json<T>(req: { step: string; user: string; system?: string }) {
     llmCalls++;
+    if (req.step === "parse") lastParseSystem = req.system ?? "";
     const usage = { step: req.step as "parse", promptTokens: 0, completionTokens: 0, cost: 0.0003, latencyMs: 1 };
     if (req.step === "parse" && (req as { schemaName?: string }).schemaName === "product") {
       const r = PRODUCT_SCRIPT[req.user];
@@ -231,6 +261,7 @@ async function tap(from: number, data: string) {
 
 const buttons = (s: Sent | undefined) => s?.reply_markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? [];
 const last = (xs: Sent[]) => xs[xs.length - 1];
+const labeled = (s: Sent, label: string) => s.reply_markup!.inline_keyboard.flat().find((b) => b.text === label)!.callback_data;
 
 beforeAll(async () => {
   const path = join(mkdtempSync(join(tmpdir(), "kbju-")), "bot.sqlite");
@@ -434,12 +465,12 @@ describe("food", () => {
     const card = last(out);
     expect(card.text).toMatch(/^(🍳|🍲|🍝|🌙) <b>(Завтрак|Обед|Ужин|Поздний перекус) записан<\/b> · \d\d:\d\d/); // one emoji: the meal by time
     expect(card.text).toContain("<b>Куриная грудка, сырая</b> · 200 г");
-    expect(card.text).toMatch(/<code>\d+ ккал · Б \d+ · Ж \d+ · У \d+<\/code>/);
+    expect(card.text).toMatch(/<code>[\d ]+ ккал · Б [\d, ]+ · Ж [\d, ]+ · У [\d, ]+<\/code>/);
     expect(card.text).not.toContain("Chicken"); // one language only
     expect(card.text).toContain("Сегодня:");
     mealId = Number(buttons(card)[0].split(":")[2]);
     // two products in one meal can be saved as a dish
-    expect(buttons(card)).toEqual([`meal:edit:${mealId}`, `meal:del:${mealId}`, `rc:${mealId}`]);
+    expect(buttons(card)).toEqual([`meal:edit:${mealId}`, `meal:del:${mealId}`, `meal:view:${mealId}:1`, `rc:${mealId}`]);
   });
 
   test("the model's DB pick is cached for everyone", () => {
@@ -451,6 +482,62 @@ describe("food", () => {
     const out = await say(FRIEND, "курица была 250");
     expect(last(out).text).toContain("исправлен</b>");
     expect(last(out).text).toContain("<b>Куриная грудка, сырая</b> · 250 г");
+  });
+
+  test("the meal typed again after «Изменить вес или продукты» fixes that entry, not a second copy", async () => {
+    const meals = () => (db.query("SELECT count(*) AS n FROM meals WHERE user_id = ?").get(FRIEND) as { n: number }).n;
+    const before = meals();
+    await tap(FRIEND, `meal:fix:${mealId}`);
+    const card = last(await say(FRIEND, "200г сырой курицы, орзо 60г, сыр 40 г"));
+    expect(card.text).toContain("исправлен</b>");
+    expect(meals()).toBe(before);
+    expect(card.text).toContain("<b>Куриная грудка, сырая</b> · 200 г");
+    expect(card.text).toContain("<b>Орзо, сухое</b> · 60 г");
+    expect(card.text).toContain("<b>Сыр</b> · 40 г");
+    const items = JSON.parse((db.query("SELECT items FROM meals WHERE id = ?").get(mealId) as { items: string }).items);
+    expect(items).toHaveLength(3);
+    // the parser was told which entry is being fixed
+    expect(lastParseSystem).toContain("the user is fixing an entry");
+    expect(lastParseSystem).toContain("- Куриная грудка, сырая · 250 g");
+  });
+
+  describe("«Изменить вес или продукты» waits for one message, 10 minutes at most, and can be cancelled", () => {
+    const meals = () => (db.query("SELECT count(*) AS n FROM meals WHERE user_id = ?").get(FRIEND) as { n: number }).n;
+    const pending = () => (db.query("SELECT pending_edit_meal AS p FROM users WHERE id = ?").get(FRIEND) as { p: number | null }).p;
+    const answered = () => sent.filter((s) => s.method === "answerCallbackQuery").map((s) => (s as { text?: string }).text);
+
+    test("the hint has «Отмена»; after it the next meal is a new entry", async () => {
+      const hint = last(await tap(FRIEND, `meal:fix:${mealId}`));
+      expect(hint.text).toContain("Напиши, что поправить");
+      expect(buttons(hint)).toEqual([`fixno:${mealId}`]);
+      expect(hint.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["Отмена"]);
+      const out = await tap(FRIEND, `fixno:${mealId}`);
+      expect(last(out).text).toBe("Хорошо, запись не меняю.");
+      expect(pending()).toBeNull();
+      const before = meals();
+      expect(last(await say(FRIEND, "200г сырой курицы + орзо 50г")).text).toContain("записан</b>");
+      expect(meals()).toBe(before + 1);
+      expect(lastParseSystem).not.toContain("the user is fixing an entry");
+      db.run("DELETE FROM meals WHERE id = (SELECT max(id) FROM meals)");
+    });
+
+    test("«Отмена» after the fix was used only removes the button", async () => {
+      await tap(FRIEND, `meal:fix:${mealId}`);
+      await say(FRIEND, "200г сырой курицы, орзо 60г, сыр 40 г");
+      const out = await tap(FRIEND, `fixno:${mealId}`);
+      expect(answered()).toEqual(["Уже не жду исправления"]);
+      expect(out.some((s) => s.method === "editMessageText")).toBe(false);
+    });
+
+    test("a message after 10 minutes is a new meal, not part of the old one", async () => {
+      await tap(FRIEND, `meal:fix:${mealId}`);
+      db.run("UPDATE users SET pending_edit_at = ? WHERE id = ?", [Date.now() - 11 * 60_000, FRIEND]);
+      const before = meals();
+      expect(last(await say(FRIEND, "200г сырой курицы + орзо 50г")).text).toContain("записан</b>");
+      expect(meals()).toBe(before + 1);
+      expect(pending()).toBeNull();
+      db.run("DELETE FROM meals WHERE id = (SELECT max(id) FROM meals)");
+    });
   });
 
   test("info is not logged until the button is pressed", async () => {
@@ -571,7 +658,7 @@ describe("food", () => {
       try {
         const week = last(await say(FRIEND, "/week")).text!;
         expect(week).toContain("<b>Норма:</b> 2\u00a0000–2\u00a0200 ккал");
-        expect(week).toMatch(/· сегодня — <b>\d+<\/b> ккал\n<i>\s+Б \d+ · Ж \d+ · У \d+<\/i>/);
+        expect(week).toMatch(/· сегодня — <b>[\d ]+<\/b> ккал\n<i>\s+Б \d+ · Ж \d+ · У \d+<\/i>/);
         expect(week).not.toContain("<pre>");
       } finally {
         renderFails = false;
@@ -597,16 +684,15 @@ describe("food", () => {
       const card = last(await tap(FRIEND, `dv:${id}:${day}`));
       expect(card.method).toBe("editMessageText");
       expect(card.text).toContain("<b>Банан</b>");
-      expect(buttons(card)).toEqual([`dv:e:${id}:${day}`, `dv:d:${id}:${day}`, `dv:day:${day}`]);
-      expect(card.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["Изменить", "Удалить", "← К дню"]);
+      expect(buttons(card)).toEqual([`dv:e:${id}:${day}`, `dv:d:${id}:${day}`, `meal:view:${id}:1:${day}`, `dv:day:${day}`]);
+      expect(card.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["Изменить", "Удалить", "КБЖУ на 100 г", "← К дню"]);
     });
 
     test("«Изменить» keeps the way back to the day", async () => {
       const menu = last(await tap(FRIEND, `dv:e:${id}:${day}`));
-      expect(buttons(menu)).toEqual([`mi:${id}:0:${day}`, `meal:fix:${id}:${day}`, `dv:${id}:${day}`]);
-      const fix = (await tap(FRIEND, `meal:fix:${id}:${day}`)).find((s) => s.method === "editMessageReplyMarkup");
-      expect(buttons(fix)).toEqual([`dv:e:${id}:${day}`, `dv:d:${id}:${day}`, `dv:day:${day}`]);
-      db.run("UPDATE users SET pending_edit_meal = NULL WHERE id = ?", [FRIEND]); // the fix itself is tested elsewhere
+      expect(menu.text).toContain("Выбери продукт");
+      const back = last(await tap(FRIEND, labeled(menu, "← Назад")));
+      expect(buttons(back)).toContain(`dv:day:${day}`);
     });
 
     test("«← К дню» shows the day again", async () => {
@@ -621,12 +707,11 @@ describe("food", () => {
       expect(db.query("SELECT id FROM meals WHERE id = ?").get(id)).not.toBeNull();
     });
 
-    test("«Удалить» deletes and returns to the updated day", async () => {
+    test("«Удалить» removes the entry and offers undo and the way back to the day", async () => {
       const out = await tap(FRIEND, `dv:d:${id}:${day}`);
       expect(db.query("SELECT id FROM meals WHERE id = ?").get(id)).toBeNull();
-      expect(answered()).toEqual(["Удалено"]);
-      expect(last(out).method).toBe("editMessageText");
-      expect(buttons(last(out))).not.toContain(`dv:${id}:${day}`);
+      expect(buttons(last(out))).toContain(`dv:day:${day}`);
+      expect(labeled(last(out), "Отменить изменение")).toMatch(/^ux:/);
     });
 
     test("a stale button of a deleted meal just refreshes the day", async () => {
@@ -655,9 +740,9 @@ describe("food", () => {
       const card = last(await say(FRIEND, "творог 200г"));
       tvorogMeal = Number(buttons(card)[0].split(":")[2]);
       const menu = last(await tap(FRIEND, `meal:edit:${tvorogMeal}`));
-      expect(menu.method).toBe("editMessageReplyMarkup");
-      expect(buttons(menu)).toEqual([`mi:${tvorogMeal}:0`, `meal:fix:${tvorogMeal}`, `meal:back:${tvorogMeal}`]);
-      expect(menu.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["🏷 КБЖУ · Творог", "✏️ Изменить вес или продукты", "← Назад"]);
+      expect(menu.method).toBe("editMessageText");
+      expect(menu.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["Творог · 200 г", "Добавить продукт", "← Назад"]);
+      expect(buttons(menu).some((b) => b.startsWith("meal:fix:"))).toBe(false);
     });
 
     test("macros typed into «Изменить вес или продукты» point to the 🏷 button", async () => {
@@ -734,16 +819,20 @@ describe("food", () => {
       expect(firstItemKcal(card.text!)).toBe(109); // 90 g × 121
     });
 
-    test("switching the source: «Считать по общей базе» and back «Считать по моим данным»", async () => {
+    test("the macro menu hides database switching; old callbacks and saved-data choices remain compatible", async () => {
       const card = last(await say(FRIEND, "творог 200г"));
       const mealId = Number(buttons(card)[0].split(":")[2]);
-      const byDb = card.reply_markup!.inline_keyboard.flat().find((b) => b.text === "Считать по общей базе")!;
-      expect(byDb.callback_data).toBe(`alt:s:${mealId}:0:0`);
-      const switched = last(await tap(FRIEND, byDb.callback_data));
-      expect(switched.text).toContain("<b>Творог</b> · 200 г"); // the words of the message, not the saved name
+      const edit = last(await tap(FRIEND, `meal:edit:${mealId}`));
+      const product = last(await tap(FRIEND, buttons(edit)[0]));
+      const macros = last(await tap(FRIEND, labeled(product, "КБЖУ")));
+      expect(macros.reply_markup?.inline_keyboard.flat().map((b) => b.text)).not.toContain("Считать по общей базе");
+      const switched = last(await tap(FRIEND, `alt:s:${mealId}:0:0`));
+      expect(switched.text).toContain("<b>Творог</b> · 200 г");
       expect(switched.text).not.toContain("по сохранённым данным");
-      const byMine = switched.reply_markup!.inline_keyboard.flat().find((b) => b.text === "Считать по моим данным")!;
-      const back = last(await tap(FRIEND, byMine.callback_data));
+      const menu = last(await tap(FRIEND, labeled(switched, "Изменить")));
+      const picked = last(await tap(FRIEND, buttons(menu)[0]));
+      const values = (await tap(FRIEND, labeled(picked, "КБЖУ"))).find((s) => s.reply_markup?.inline_keyboard?.some((r) => r.some((b) => b.text === "Считать по моим данным")))!;
+      const back = last(await tap(FRIEND, labeled(values, "Считать по моим данным")));
       expect(back.text).toContain("<b>Творог Простоквашино 5%</b>");
       expect(back.text).toContain("по сохранённым данным");
     });
@@ -810,9 +899,9 @@ describe("food", () => {
       const list = last(await say(FRIEND, "/products"));
       expect(list.text).toContain("💾 <b>Сохранённые продукты и блюда</b>");
       expect(list.text).toContain("<b>Мой коктейль</b> · <i>блюдо</i>");
-      const del = list.reply_markup!.inline_keyboard.flat().find((b) => b.text === "🗑 Яйцо")!.callback_data;
-      const after = last(await tap(FRIEND, del));
-      expect(after.text).not.toContain("<b>Яйцо</b>");
+      const opened = last(await tap(FRIEND, labeled(list, "Яйцо")));
+      const after = last(await tap(FRIEND, labeled(opened, "Удалить")));
+      expect(after.text).toContain("Удалено");
       expect(products().some((p) => p.name === "Яйцо")).toBe(false);
     });
 
@@ -836,6 +925,51 @@ describe("food", () => {
       const save = buttons(fixed).find((b) => b.startsWith("pd:save:"))!;
       expect(last(await tap(FRIEND, save)).text).toContain("1 ломт. = 23 г");
       expect(last(await say(FRIEND, "хлеб тостовый 4 ломтика")).text).toContain("<b>Хлеб тостовый</b> · 4 ломт. · 92 г");
+    });
+
+    test("«одно печенье 12 грамм» right after 🏷 for «Печенье» asks if it is the piece weight", async () => {
+      const card = last(await say(FRIEND, "печенье 3 шт"));
+      const mealId = Number(buttons(card)[0].split(":")[2]);
+      await tap(FRIEND, `mi:${mealId}:0`);
+      await say(FRIEND, "в 100 г: 450 ккал Б 6 Ж 20 У 60");
+      const meals = () => (db.query("SELECT count(*) AS n FROM meals WHERE user_id = ?").get(FRIEND) as { n: number }).n;
+      const before = meals();
+      const ask = last(await say(FRIEND, "одно печенье 12 грамм"));
+      expect(ask.text).toBe("Это вес одной штуки «Печенье» — 12 г?");
+      expect(ask.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["Да, запомнить вес", "Нет, записать как еду"]);
+      const [yes, no] = buttons(ask);
+      expect(yes).toBe(`pw:${mealId}:0:12`);
+      expect(meals()).toBe(before); // nothing logged yet
+      const fixed = last(await tap(FRIEND, yes));
+      expect(fixed.text).toContain("<b>Печенье</b> · 3 шт · 36 г");
+      expect(fixed.text).toContain("Сохранить это для «Печенье» на будущее?");
+      expect(meals()).toBe(before);
+      // «Нет» logs it as food after all
+      await tap(FRIEND, `mi:${mealId}:0`);
+      await say(FRIEND, "в 100 г: 450 ккал Б 6 Ж 20 У 60");
+      const again = last(await say(FRIEND, "одно печенье 12 грамм"));
+      expect(last(await tap(FRIEND, buttons(again)[1])).text).toContain("записан</b>");
+      expect(meals()).toBe(before + 1);
+    });
+
+    test("the piece-weight question comes only right after 🏷: later the same words are food", async () => {
+      const card = last(await say(FRIEND, "печенье 3 шт"));
+      const mealId = Number(buttons(card)[0].split(":")[2]);
+      await tap(FRIEND, `mi:${mealId}:0`);
+      await say(FRIEND, "в 100 г: 450 ккал Б 6 Ж 20 У 60");
+      db.run("UPDATE users SET recent_info = json_set(recent_info, '$.at', ?) WHERE id = ?", [Date.now() - 11 * 60_000, FRIEND]);
+      expect(last(await say(FRIEND, "одно печенье 12 грамм")).text).toContain("записан</b>");
+      // and only for the very next message
+      await tap(FRIEND, `mi:${mealId}:0`);
+      await say(FRIEND, "в 100 г: 450 ккал Б 6 Ж 20 У 60");
+      await say(FRIEND, "сколько в банане?");
+      expect(last(await say(FRIEND, "одно печенье 12 грамм")).text).toContain("записан</b>");
+    });
+
+    test("spoons and millilitres are shown as written", async () => {
+      const card = last(await say(FRIEND, "две ложки кукурузы, 300мл молока"));
+      expect(card.text).toContain("<b>Кукуруза</b> · 2 ст. л. · ≈30 г");
+      expect(card.text).toContain("<b>Молоко</b> · 300 мл");
     });
 
     test("/help explains how to save a product and a dish", async () => {
@@ -911,12 +1045,36 @@ describe("food", () => {
 
     test("small things are shown together as «Мелочи» and still counted", async () => {
       const card = last(await say(FRIEND, "курица 100г, соль перец паприка, лук, чеснок, картошка"));
-      expect(card.text).toMatch(/<b>Мелочи<\/b> · лук, чеснок, специи\n<code>\d+ ккал/);
-      expect(card.text).not.toContain("<b>Лук</b>");
+      expect(card.text).toContain("<b>Мелочи</b>");
+      expect(card.text).toContain("<b>Чеснок</b>");
+      expect(card.text).toContain("<b>Специи</b>");
+      expect(card.text).toContain("<b>Лук</b>");
       expect(card.text).toContain("<b>Картофель</b>");
       const meal = db.query("SELECT items FROM meals WHERE user_id = ? ORDER BY id DESC LIMIT 1").get(FRIEND) as { items: string };
       expect(JSON.parse(meal.items)).toHaveLength(5);
     });
+  });
+
+  test("an explicitly listed dish composition keeps every ingredient separately editable", async () => {
+    const card = last(await say(FRIEND, "бутер ветчина сыр хлеб"));
+    const mealId = Number(labeled(card, "Изменить").split(":")[2]);
+    const stored = db.query("SELECT items FROM meals WHERE id = ?").get(mealId) as { items: string };
+    const labels = JSON.parse(stored.items).map((i: MealItem) => i.label) as string[];
+    expect(labels).toHaveLength(3);
+    expect(labels[0]).toBe("Ветчина");
+    expect(labels[1]).toBe("Сыр");
+    expect(labels[2]).toStartWith("Хлеб"); // an existing personal bread can supply its name
+    const before = llmCalls;
+    for (const label of labels) {
+      const menu = last(await tap(FRIEND, labeled(card, "Изменить")));
+      const ingredientButtons = menu.reply_markup!.inline_keyboard.flat().filter((b) => labels.some((name) => b.text.startsWith(`${name} ·`)));
+      expect(ingredientButtons).toHaveLength(3);
+      const ingredient = ingredientButtons.find((b) => b.text.startsWith(`${label} ·`))!;
+      const product = last(await tap(FRIEND, ingredient.callback_data));
+      expect(product.text).toContain(`<b>${label}</b>`);
+      expect(product.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toContain("Количество");
+    }
+    expect(llmCalls).toBe(before);
   });
 
   test("daily limit", async () => {

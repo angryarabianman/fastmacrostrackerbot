@@ -17,6 +17,8 @@ export interface ExpectedItem {
 export interface Case {
   id: string;
   text: string;
+  /** the entry being fixed after its edit button, as the bot passes it: "Креветки · 100 g" */
+  fixing?: string[];
   intent: Recognition["intent"];
   items?: ExpectedItem[];
   edits?: { action: string; target?: string; grams?: number; item?: ExpectedItem }[];

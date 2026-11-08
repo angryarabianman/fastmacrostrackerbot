@@ -11,13 +11,14 @@ const MAX_TEXT = 200;
 const BEFORE_STEPS = 3;
 
 /** Features worth noticing when someone never touches them. */
-const FEATURES = ["/today", "/week", "/products", "dv", "meal:edit", "mi", "meal:fix", "rc", "pd:save", "info", "save_product", "recipe"];
+const FEATURES = ["/today", "/week", "/products", "dv", "meal:edit", "editor:ask-quantity", "editor:macros", "editor:ask-add", "rc", "editor:remember", "info", "save_product", "recipe"];
 
 /**
  * "meal:del:12" → "meal:del", "dv:12:2026-11-06" → "dv": ids, days and flags say nothing about what was used.
  * Profile buttons are one "pf": which field was edited does not matter here.
  */
 export function buttonName(data: string): string {
+  if (data.startsWith("ux:")) return `editor:${data.split(":")[3]}`;
   if (data.startsWith("pf:")) return "pf";
   return data.split(":").filter((p) => !/^\d+$/.test(p) && !/^\d{4}-\d{2}-\d{2}$/.test(p) && p !== "x").join(":");
 }

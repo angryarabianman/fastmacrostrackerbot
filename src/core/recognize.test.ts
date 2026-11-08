@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { sqliteFoodRepo } from "../local/sqlite-repo";
 import type { LlmClient } from "./llm";
-import { recognize, savedDishesNote } from "./recognize";
+import { fixingNote, noStress, recognize, savedDishesNote } from "./recognize";
 import type { ParsedItem, PersonalFood } from "./types";
 
 const n = (kcal: number, protein: number, fat: number, carbs: number) => ({ kcal, protein, fat, carbs, fiber: 0 });
@@ -208,4 +208,17 @@ describe("label values in a food message", () => {
     const without = await recognize("йогурт 150г", { llm: llm("с упаковки"), foods });
     expect(without.items[0].parsed.label_text).toBeNull();
   });
+});
+
+test("a stress mark the model put into a label is dropped, й and ё stay", () => {
+  expect(noStress("Бульда\u0301г")).toBe("Бульдаг");
+  expect(noStress("Йогурт с мёдом")).toBe("Йогурт с мёдом");
+});
+
+test("the parser hears about the entry being fixed only when there is one", () => {
+  expect(fixingNote(undefined)).toBe("");
+  expect(fixingNote([])).toBe("");
+  const note = fixingNote(["Креветки, сырые · 100 g", "Сыр · 40 g"]);
+  expect(note).toContain("- Креветки, сырые · 100 g\n- Сыр · 40 g");
+  expect(note).toContain('"edit_last"');
 });

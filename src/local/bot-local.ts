@@ -10,6 +10,7 @@ import { DEFAULT_MODEL, openRouterChain } from "../core/llm";
 import { bunSql } from "./bun-sql";
 import { renderPng } from "./png";
 import { refreshFoods } from "./refresh-foods";
+import { POLL_TIMEOUT_SECONDS } from "../bot/telegram";
 
 const DATA = join(import.meta.dir, "..", "..", "data");
 const FOODS = join(DATA, "foods.sqlite");
@@ -54,4 +55,4 @@ await setCommands(bot);
 // a webhook (set later for Cloudflare) blocks long polling
 await bot.api.deleteWebhook();
 console.log(`model: ${model}; admin: ${adminId ?? "not set — send /start to the bot to get your id"}`);
-await bot.start({ onStart: (me) => console.log(`@${me.username} is running. Ctrl-C to stop.`) });
+await bot.start({ timeout: POLL_TIMEOUT_SECONDS, onStart: (me) => console.log(`@${me.username} is running. Ctrl-C to stop.`) });

@@ -25,6 +25,8 @@ export interface RecognizeDeps {
   personal?: PersonalSource;
   /** language of the display labels; defaults to the language of the message */
   labelLang?: "ru" | "en";
+  /** the entry the user is fixing (they pressed its edit button), one line per food: "Креветки, сырые · 100 г" */
+  fixing?: string[];
 }
 
 const LANG_NAME = { ru: "Russian", en: "English" };
@@ -66,7 +68,7 @@ export async function recognize(text: string, deps: RecognizeDeps): Promise<Reco
   const long = input.length >= LONG_INPUT_CHARS;
   const parsed = await deps.llm.json<ParseResult>({
     step: "parse",
-    system: PARSE_SYSTEM + savedDishesNote(saved) + (deps.labelLang
+    system: PARSE_SYSTEM + savedDishesNote(saved) + fixingNote(deps.fixing) + (deps.labelLang
       ? `\n\nWrite every "label" and "product_name" in ${LANG_NAME[deps.labelLang]}.`
       : "\n\nWrite every \"label\" and \"product_name\" in the language of the user message."),
     user: input,
@@ -191,6 +193,23 @@ Foods listed with their own separate amounts ("200г курицы и 100г ма�
 }
 
 const macros = (n: Nutrients) => ({ kcal: n.kcal, protein: n.protein, fat: n.fat, carbs: n.carbs });
+
+/**
+ * The message answers the entry's edit button, so it is a fix of that entry: the parser alone cannot know it and took a
+ * meal typed again with one more food for a new meal. Code still merges a "log" into the entry (mergeRetyped).
+ */
+export function fixingNote(lines: string[] | undefined): string {
+  if (!lines?.length) return "";
+  return `\n\n## the user is fixing an entry
+The user pressed the button to fix this entry and the message is the fix:
+${lines.map((l) => `- ${l}`).join("\n")}
+- Answer "edit_last". Name targets with the user's words for a food of this entry.
+- A food of the entry with a new amount → set_grams; "без молока", "убери X" → remove; "не X, а Y" → replace; a food
+  that is not in the entry → add.
+- The whole meal written out again (most of the foods of the entry are in it) → "log" with every food of the message,
+  as for a new meal: code puts it into this entry.
+- Label values for a food → the "values" edit, as usual.`;
+}
 
 /**
  * Safety net for the model's choice of a saved product. Code never picks one itself, it only vetoes a clear miss.
@@ -328,6 +347,12 @@ function estimate(p: Pick): Nutrients | null {
   };
 }
 
+/**
+ * Models sometimes put a stress mark into a word they do not know ("Бульда́г"); a label with it would be saved as another
+ * product than the same word typed plainly. Only the combining acute goes: й and ё keep their marks.
+ */
+export const noStress = (s: string) => s.normalize("NFD").replace(/\u0301/g, "").normalize("NFC");
+
 /** The schema is enforced by the provider, but never trust it blindly. */
 function sanitize(r: ParseResult, warnings: string[]): ParseResult {
   const intent = INTENTS.includes(r?.intent) ? r.intent : "other";
@@ -345,7 +370,7 @@ function sanitize(r: ParseResult, warnings: string[]): ParseResult {
       const count = Number(i.count);
       return {
         original: String(i.original ?? i.name_en),
-        label: typeof i.label === "string" && i.label.trim() ? i.label.trim() : String(i.original ?? i.name_en),
+        label: noStress(typeof i.label === "string" && i.label.trim() ? i.label.trim() : String(i.original ?? i.name_en)),
         name_en: i.name_en.trim(),
         search: Array.isArray(i.search) ? i.search.filter((s) => typeof s === "string").slice(0, 3) : [],
         state: FOOD_STATES.includes(i.state) ? i.state : "unknown",

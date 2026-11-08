@@ -75,3 +75,30 @@ export function applyEdits(current: MealItem[], edits: EditOp[], newItems: MealI
   }
   return { items, applied, missed, removed };
 }
+
+/**
+ * After «Изменить вес или продукты» people often type the whole meal again with the fix in it ("…, сыр 40 г"): the
+ * parser sees a new meal, not an edit. It goes into the entry being fixed — a food already there is replaced by its
+ * new line, a new food is added, nothing is removed by leaving it out — instead of a second copy of the meal.
+ * `positions[i]` is where `newItems[i]` ended up.
+ */
+export function mergeRetyped(current: MealItem[], newItems: MealItem[]): { items: MealItem[]; positions: number[] } {
+  const items = current.map((i) => ({ ...i }));
+  const taken = new Set<number>();
+  const same = (a: MealItem, b: MealItem) =>
+    a.name_en.toLowerCase() === b.name_en.toLowerCase() || (a.product_id != null && a.product_id === b.product_id) ||
+    refersTo(a.label.split(",")[0], b);
+  const positions = newItems.map((n) => {
+    const i = items.findIndex((old, k) => !taken.has(k) && same(n, old));
+    if (i < 0) {
+      taken.add(items.push(n) - 1);
+      return items.length - 1;
+    }
+    taken.add(i);
+    // a food retyped without its weight keeps the weight the entry had
+    const grams = n.grams_estimated ? items[i].grams : n.grams;
+    items[i] = { ...n, grams, grams_estimated: n.grams_estimated && items[i].grams_estimated };
+    return i;
+  });
+  return { items, positions };
+}

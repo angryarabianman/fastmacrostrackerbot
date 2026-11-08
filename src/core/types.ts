@@ -1,4 +1,4 @@
-import type { LabelState, Unit, UnitKey } from "./products";
+import type { LabelState, Unit, UnitKey, UnitNutrition } from "./products";
 
 export type Intent = "log" | "info" | "edit_last" | "weight" | "save_product" | "save_recipe" | "recipe" | "other";
 
@@ -99,6 +99,7 @@ export interface Alternative {
   label: string;
   per100: Nutrients;
   units?: Unit[];
+  per_unit?: UnitNutrition | null;
   product_id?: number;
 }
 

@@ -18,8 +18,11 @@ const saved: PersonalFood[] = [
   { id: "my:4", product_id: 4, name: "Макароны Barilla", name_en: "pasta", kind: "food", per100: n(350, 12, 1.5, 70), fallback_per100: null, units: [], state: "dry", estimated: false },
   { id: "my:5", product_id: 5, name: "КУРОЧКА МАКАРОНИИ", name_en: "КУРОЧКА МАКАРОНИИ", kind: "recipe", per100: n(147, 12, 2, 20), fallback_per100: null, units: [{ key: "serving", grams: 280 }], state: "as_is", estimated: false },
   { id: "my:6", product_id: 6, name: "Гречка с котлетами", name_en: "Гречка с котлетами", kind: "recipe", per100: n(180, 11, 8, 17), fallback_per100: null, units: [{ key: "serving", grams: 350 }], state: "as_is", estimated: false },
+  { id: "my:7", product_id: 7, name: "Креветки", name_en: "shrimp raw", kind: "food", per100: n(69, 16, 0.6, 0), fallback_per100: null, units: [], state: "raw", estimated: false },
 ];
 const cases: [string, string | null][] = [
+  // a friend saved «Креветки» from a meal, typed the meal again and got the database shrimp (2026-11-06)
+  ["Бульдаг: бульдаг 130, креветки 100 грамм, две ложки кукурузы, шпинат сверху, немного молока, сыр 40 г", "my:7"],
   ["мой кактейль", "my:1"],
   ["мой шейк", "my:1"],
   ["выпил свой коктейль", "my:1"],

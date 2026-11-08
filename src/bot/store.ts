@@ -1,10 +1,11 @@
 import { type AliasStore, type FoodRepo, ftsExpression, queryTokens, rerank } from "../core/food-repo";
 import type { Profile } from "../core/norms";
 import type { Range } from "../core/week";
-import { mergeUnits, type Product, type UnitKey } from "../core/products";
+import { findUnit, mergeUnits, type Product, type Unit, type UnitKey, type UnitNutrition } from "../core/products";
 import { rounded, scale, sum } from "../core/nutrition";
 import type { Alternative, Food, FoodState, Nutrients, PersonalFood, PersonalSource, RecognizedItem } from "../core/types";
 import type { Sql } from "./sql";
+import { recipeItem } from "./meal-items";
 
 export type Lang = "ru" | "en";
 export type UserStatus = "pending" | "approved" | "rejected" | "banned";
@@ -39,6 +40,10 @@ export interface User {
   profile: Profile | null;
   onboarding: Onboarding | null;
   pending_edit_meal: number | null;
+  /** ms when pending_edit_meal was set; the fix waits for a message only for a few minutes */
+  pending_edit_at: number | null;
+  /** the product that last got values with 🏷: a piece weight typed right after is about it */
+  recent_info: { meal_id: number; index: number; at: number } | null;
   /** custom norm; null = calculated from the profile */
   target: Range | null;
   pending_input: PendingInput | null;
@@ -48,6 +53,7 @@ export interface User {
 
 /** What the next text message is an answer to. */
 export type PendingInput =
+  | { kind: "editor"; session_id: number; prompt_id: number; reply_ids?: number[]; at: number; revision: number; chat_id: number }
   | { kind: "product_info"; meal_id: number; index: number }
   | { kind: "recipe_name"; meal_id: number | null; draft_id: number | null }
   | { kind: "recipe_servings"; draft_id: number };
@@ -67,6 +73,8 @@ export interface MealItem {
   grams: number;
   grams_estimated: boolean;
   per100: Nutrients;
+  units?: Unit[];
+  per_unit?: UnitNutrition | null;
   /** counted amount ("2 шт", "½ пачки"); grams follow from the unit weight */
   count?: number | null;
   unit?: UnitKey | null;
@@ -75,7 +83,12 @@ export interface MealItem {
   product_id?: number | null;
   /** approximate values: filled in from a generic food or converted dry → cooked */
   approx?: boolean;
+  /** the measure the user wrote, shown instead of «шт» / «г»: «2 ложки кукурузы», «200 мл молока» */
+  measure?: Measure;
   alternatives?: Alternative[];
+  /** Recipe ingredients frozen with this entry, scaled to its amount. */
+  components?: MealItem[];
+  recipe_serving_grams?: number;
 }
 
 export type DayTotal = Pick<Nutrients, "kcal" | "protein" | "fat" | "carbs">;
@@ -88,6 +101,24 @@ export interface Meal {
   text: string;
   items: MealItem[];
   total: Nutrients;
+}
+
+export type Measure = "tbsp" | "tsp" | "ml";
+
+/**
+ * Spoons and millilitres the user wrote, for display only: the parser already turned them into grams (and a count),
+ * and has no unit for a spoon, so «две ложки кукурузы» came out as «2 шт». A measuring scoop keeps its own unit.
+ */
+export function measureOf(original: string, unit: string | null): Measure | null {
+  const s = original.toLowerCase();
+  // a measuring scoop («мерная ложка») is a scoop, not a tablespoon
+  if ((unit === null || unit === "piece") && !/мерн|scoop/u.test(s)) {
+    if (/(^|[^\p{L}])ч\.\s?л|чайн\p{L}*\s+лож|teaspoon|(^|[^\p{L}])tsp(?!\p{L})/u.test(s)) return "tsp";
+    // «ложк» only at a word start: «положила» is no spoon
+    if (/(^|[^\p{L}])(ст\.\s?л|лож)|spoon|(^|[^\p{L}])tbsp(?!\p{L})/u.test(s)) return "tbsp";
+  }
+  if (/\d\s*(мл|ml)(?!\p{L})|миллилитр|millilit/u.test(s)) return "ml";
+  return null;
 }
 
 export const toMealItem = (r: RecognizedItem): MealItem => ({
@@ -108,6 +139,7 @@ export const toMealItem = (r: RecognizedItem): MealItem => ({
   product_id: r.product_id ?? null,
   ...(r.approx ? { approx: true } : {}),
   ...(r.alternatives?.length ? { alternatives: r.alternatives } : {}),
+  ...((m) => (m ? { measure: m } : {}))(measureOf(r.parsed.original, r.parsed.unit)),
 });
 
 export const toPersonalFood = (p: Product): PersonalFood => ({
@@ -138,7 +170,7 @@ export const foodKey = (nameEn: string) => nameEn.toLowerCase().replace(/[\d%.,(
 export const itemTotal = (i: MealItem) => rounded(scale(i.per100, i.grams));
 export const mealTotal = (items: MealItem[]) => rounded(sum(items.map((i) => scale(i.per100, i.grams))));
 
-const JSON_COLUMNS = ["profile", "onboarding", "target", "pending_input"] as const;
+const JSON_COLUMNS = ["profile", "onboarding", "target", "pending_input", "recent_info"] as const;
 type JsonColumn = (typeof JSON_COLUMNS)[number];
 type UserRow = Omit<User, JsonColumn> & Record<JsonColumn, string | null>;
 interface MealRow extends Omit<Meal, "items" | "total">, Nutrients {
@@ -162,6 +194,7 @@ const parseMeal = (r: MealRow | null): Meal | null =>
 interface ProductRow {
   id: number; user_id: number; kind: string; name: string; name_en: string; per100: string | null; base_per100: string | null;
   state: string; units: string; recipe: string | null; total_grams: number | null; estimated: number; last_used: number;
+  per_unit: string | null;
 }
 
 const parseProduct = (r: ProductRow): Product => ({
@@ -169,6 +202,7 @@ const parseProduct = (r: ProductRow): Product => ({
   per100: r.per100 ? JSON.parse(r.per100) : null, base_per100: r.base_per100 ? JSON.parse(r.base_per100) : null,
   state: r.state as Product["state"], units: JSON.parse(r.units), recipe: r.recipe ? JSON.parse(r.recipe) : null,
   total_grams: r.total_grams, estimated: r.estimated === 1, last_used: r.last_used,
+  ...(r.per_unit ? { per_unit: JSON.parse(r.per_unit) } : {}),
 });
 
 export const normName = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -176,6 +210,27 @@ export const normName = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim
 export type Store = ReturnType<typeof createStore>;
 
 export function createStore(sql: Sql) {
+  async function snapshotItems(userId: number, items: MealItem[], depth = 0): Promise<MealItem[]> {
+    if (depth > 7) return items;
+    return Promise.all(items.map(async (item) => {
+      if (item.components) return { ...item, components: await snapshotItems(userId, item.components, depth + 1), alternatives: undefined };
+      if (!item.product_id) return item;
+      const row = await sql.first<ProductRow>("SELECT * FROM products WHERE id = ? AND user_id = ?", item.product_id, userId);
+      const p = row && parseProduct(row);
+      if (p?.kind === "food" && item.units === undefined && item.match === "personal" && JSON.stringify(item.per100) === JSON.stringify(p.per100 ?? p.base_per100))
+        return { ...item, units: p.units, per_unit: p.per_unit ?? (item.unit_grams_known === false && item.unit ? { unit: item.unit, values: item.per100 } : null) };
+      if (!p?.recipe?.length || p.kind !== "recipe" || !p.per100 || !p.total_grams) return item;
+      const snapshot = recipeItem(p, item.grams / (p.units.find((u) => u.key === "serving")?.grams ?? p.total_grams));
+      return { ...item, components: await snapshotItems(userId, snapshot.components ?? [], depth + 1), recipe_serving_grams: snapshot.recipe_serving_grams, alternatives: undefined };
+    }));
+  }
+  async function freezeMeals(userId: number) {
+    const meals = await sql.all<MealRow>("SELECT * FROM meals WHERE user_id = ?", userId);
+    for (const row of meals) {
+      const items = await snapshotItems(userId, JSON.parse(row.items));
+      if (JSON.stringify(items) !== row.items) await sql.run("UPDATE meals SET items = ? WHERE id = ?", JSON.stringify(items), row.id);
+    }
+  }
   return {
     // ---- users ----
     async getUser(id: number) {
@@ -200,7 +255,9 @@ export function createStore(sql: Sql) {
     },
 
     // ---- meals ----
+    snapshotMealItems: snapshotItems,
     async addMeal(userId: number, day: string, now: number, text: string, items: MealItem[]) {
+      items = await snapshotItems(userId, items);
       const t = mealTotal(items);
       const { lastId } = await sql.run(
         "INSERT INTO meals (user_id, day, created_at, text, items, kcal, protein, fat, carbs, fiber) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -208,13 +265,28 @@ export function createStore(sql: Sql) {
       );
       return (await this.getMeal(lastId))!;
     },
-    async getMeal(id: number) {
-      return parseMeal(await sql.first<MealRow>("SELECT * FROM meals WHERE id = ?", id));
+    async getMeal(id: number): Promise<Meal | null> {
+      const meal = parseMeal(await sql.first<MealRow>("SELECT * FROM meals WHERE id = ?", id));
+      if (!meal) return null;
+      const items = await snapshotItems(meal.user_id, meal.items);
+      if (JSON.stringify(items) !== JSON.stringify(meal.items)) {
+        await sql.run("UPDATE meals SET items = ? WHERE id = ?", JSON.stringify(items), id);
+        meal.items = items;
+      }
+      return meal;
+    },
+    async restoreMeal(meal: Meal) {
+      const t = meal.total;
+      await sql.run("INSERT OR IGNORE INTO meals (id, user_id, day, created_at, text, items, kcal, protein, fat, carbs, fiber) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        meal.id, meal.user_id, meal.day, meal.created_at, meal.text, JSON.stringify(meal.items), t.kcal, t.protein, t.fat, t.carbs, t.fiber);
+      return this.getMeal(meal.id);
     },
     async lastMeal(userId: number) {
       return parseMeal(await sql.first<MealRow>("SELECT * FROM meals WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 1", userId));
     },
     async updateMealItems(id: number, items: MealItem[]) {
+      const owner = await sql.first<{ user_id: number }>("SELECT user_id FROM meals WHERE id = ?", id);
+      if (owner) items = await snapshotItems(owner.user_id, items);
       const t = mealTotal(items);
       await sql.run(
         "UPDATE meals SET items = ?, kcal = ?, protein = ?, fat = ?, carbs = ?, fiber = ? WHERE id = ?",
@@ -258,6 +330,8 @@ export function createStore(sql: Sql) {
       const prev = all.find((x) => normName(x.name) === norm)
         ?? (p.kind === "food" ? all.find((x) => x.kind === "food" && foodKey(x.name_en) === foodKey(p.name_en)) : undefined)
         ?? null;
+      // Freeze legacy entries before changing a template they still refer to.
+      if (prev) await freezeMeals(userId);
       const merged = prev
         ? {
           ...p,
@@ -265,31 +339,52 @@ export function createStore(sql: Sql) {
           base_per100: p.base_per100 ?? prev.base_per100,
           state: p.per100 ? p.state : prev.state,
           units: mergeUnits(prev.units, p.units),
+          per_unit: p.per_unit === undefined ? (p.per100 ? null : prev.per_unit) : p.per_unit,
           recipe: p.recipe ?? prev.recipe,
           total_grams: p.total_grams ?? prev.total_grams,
           estimated: p.per100 ? p.estimated : prev.estimated,
         }
         : p;
+      if (merged.per_unit) {
+        const grams = findUnit(merged.per_unit.unit, merged.units)?.grams;
+        merged.per100 = grams ? scale(merged.per_unit.values, 10000 / grams) : merged.per_unit.values;
+      }
       const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
       if (prev) {
         await sql.run(
           `UPDATE products SET kind = ?, name = ?, name_norm = ?, name_en = ?, per100 = ?, base_per100 = ?, state = ?, units = ?,
-           recipe = ?, total_grams = ?, estimated = ?, last_used = ? WHERE id = ?`,
+           recipe = ?, total_grams = ?, estimated = ?, last_used = ?, per_unit = ? WHERE id = ?`,
           merged.kind, merged.name, norm, merged.name_en, j(merged.per100), j(merged.base_per100), merged.state, j(merged.units),
-          j(merged.recipe), merged.total_grams, merged.estimated ? 1 : 0, now, prev.id,
+          j(merged.recipe), merged.total_grams, merged.estimated ? 1 : 0, now, j(merged.per_unit), prev.id,
         );
         const replaced = normName(prev.name) !== norm ? prev.name : null;
         return { product: (await this.getProduct(prev.id))!, updated: true, replaced };
       }
       const { lastId } = await sql.run(
-        `INSERT INTO products (user_id, kind, name, name_norm, name_en, per100, base_per100, state, units, recipe, total_grams, estimated, last_used)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO products (user_id, kind, name, name_norm, name_en, per100, base_per100, state, units, recipe, total_grams, estimated, last_used, per_unit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         userId, p.kind, p.name, norm, p.name_en, j(p.per100), j(p.base_per100), p.state, j(p.units), j(p.recipe), p.total_grams,
-        p.estimated ? 1 : 0, now,
+        p.estimated ? 1 : 0, now, j(p.per_unit),
       );
       return { product: (await this.getProduct(lastId))!, updated: false, replaced: null as string | null };
     },
+    async restoreProduct(p: Product) {
+      const j = (v: unknown) => v == null ? null : JSON.stringify(v);
+      const r = await sql.run("INSERT OR IGNORE INTO products (id,user_id,kind,name,name_norm,name_en,per100,base_per100,state,units,recipe,total_grams,estimated,last_used,per_unit) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        p.id, p.user_id, p.kind, p.name, normName(p.name), p.name_en, j(p.per100), j(p.base_per100), p.state, j(p.units), j(p.recipe), p.total_grams, p.estimated ? 1 : 0, p.last_used, j(p.per_unit));
+      return r.changes === 1;
+    },
+    /** An editor restores the full snapshot, including removed or formerly unknown unit weights. */
+    async replaceProduct(p: Product) {
+      await freezeMeals(p.user_id);
+      const j = (v: unknown) => v == null ? null : JSON.stringify(v);
+      await sql.run("UPDATE products SET per100=?,base_per100=?,state=?,units=?,estimated=?,last_used=?,per_unit=? WHERE id=? AND user_id=?",
+        j(p.per100), j(p.base_per100), p.state, j(p.units), p.estimated ? 1 : 0, p.last_used, j(p.per_unit), p.id, p.user_id);
+      return (await this.getProduct(p.id))!;
+    },
     async deleteProduct(id: number, userId: number) {
+      const p = await this.getProduct(id);
+      if (p?.user_id === userId) await freezeMeals(userId);
       await sql.run("DELETE FROM products WHERE id = ? AND user_id = ?", id, userId);
     },
     async touchProduct(id: number, now: number) {
@@ -298,6 +393,20 @@ export function createStore(sql: Sql) {
     async addProductDraft(userId: number, now: number, data: unknown) {
       const { lastId } = await sql.run("INSERT INTO product_drafts (user_id, created_at, data) VALUES (?, ?, ?)", userId, now, JSON.stringify(data));
       return lastId;
+    },
+    async isEditorPrompt(userId: number, chatId: number, promptId: number) {
+      return Boolean(await sql.first("SELECT id FROM product_drafts WHERE user_id = ? AND json_extract(data, '$.kind') = 'editor_prompt' AND json_extract(data, '$.prompt_id') = ? AND json_extract(data, '$.chat_id') = ? LIMIT 1", userId, promptId, chatId));
+    },
+    async getProductDraft<T>(id: number, userId: number) {
+      const r = await sql.first<{ data: string }>("SELECT data FROM product_drafts WHERE id = ? AND user_id = ?", id, userId);
+      return r ? JSON.parse(r.data) as T : null;
+    },
+    async claimProductDraft(id: number, userId: number, previous: string, data: unknown) {
+      const r = await sql.run("UPDATE product_drafts SET data = ? WHERE id = ? AND user_id = ? AND data = ?", JSON.stringify(data), id, userId, previous);
+      return r.changes === 1;
+    },
+    async updateProductDraft(id: number, userId: number, data: unknown) {
+      await sql.run("UPDATE product_drafts SET data = ? WHERE id = ? AND user_id = ?", JSON.stringify(data), id, userId);
     },
     async takeProductDraft<T>(id: number, userId: number) {
       const r = await sql.first<{ data: string }>("SELECT data FROM product_drafts WHERE id = ? AND user_id = ?", id, userId);
