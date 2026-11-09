@@ -59,9 +59,11 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
 
 ## Product rules — agreed with the owner, do not change without asking
 
-- **Weighed food is raw.** People weigh before cooking: with a written weight and no state, grains, rice, pasta, oats,
-  legumes are dry («гречка 200г») and meat, poultry, fish, seafood are raw («куриная грудка 200г», «фарш 150г»).
-  Without a weight («тарелка гречки», a steak in a restaurant) — a cooked portion. Canned and ready foods stay as sold.
+- **Grains and pasta are dry by default, with or without a weight.** Grains, rice, pasta, oats and dried legumes always
+  mean dry food unless the user explicitly says otherwise. This also applies to a bare food name, a plate or a serving:
+  missing weight never implies cooked food, and an estimated portion uses dry weight. Explicit cooked/boiled state wins.
+  Meat, poultry, fish and seafood with a written weight and no state are raw («куриная грудка 200г», «фарш 150г»);
+  unweighed meat/fish portions, such as a steak in a restaurant, are cooked portions. Canned and ready foods stay as sold.
 - **Food tables:** CoFID (UK) first, then CIQUAL (France), then USDA only for what they lack. CIQUAL's English names are
   translations: the pick step also gets the French original (`fr`). Known traps are renamed in the build script (CIQUAL
   "fresh cream cheese" is fromage blanc = quark; CoFID dry grains get ", dry"). Carbs are stored net of fiber.
