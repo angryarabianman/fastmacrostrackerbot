@@ -95,6 +95,7 @@ const ru = {
   limitDay: (n: number) => `На сегодня лимит в ${n} сообщений исчерпан. Он сбросится в 4 утра.`,
   limitMinute: "Слишком часто — подожди минуту.",
   failed: "Не получилось разобрать, попробуй ещё раз или переформулируй.",
+  connectionFailed: "Не удалось связаться с сервисом подсчёта. Ничего не записано. Отправь сообщение ещё раз чуть позже.",
 
   editor: {
     quantity: "Количество", checkMacros: "Проверить КБЖУ", apply: "Применить", revise: "Ввести заново",
@@ -387,6 +388,7 @@ const en: Dict = {
   limitDay: (n) => `You've used today's ${n} messages. The limit resets at 4 am.`,
   limitMinute: "Too fast — wait a minute.",
   failed: "Couldn't read that, try again or rephrase.",
+  connectionFailed: "Couldn't connect to the nutrition service. Nothing was logged. Send your message again a little later.",
 
   editor: {
     quantity: "Amount", checkMacros: "Check macros", apply: "Apply", revise: "Enter again",

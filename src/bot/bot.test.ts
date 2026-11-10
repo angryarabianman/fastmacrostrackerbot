@@ -1,6 +1,6 @@
 // Whole-bot scenario test: fake Telegram API (recorded, never sent) and a scripted model. Costs nothing.
 import { Database } from "bun:sqlite";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { copyFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,7 @@ const item = (p: Partial<ParsedItem> & Pick<ParsedItem, "name_en" | "label" | "g
 const parse = (p: Partial<ParseResult>): ParseResult => ({ intent: "log", items: [], weight_kg: null, edits: [], product_name: null, total_grams: null, servings: null, ...p });
 
 const SCRIPT: Record<string, ParseResult> = {
+  "Пуддинг 200 г": parse({ items: [item({ label: "Пуддинг", name_en: "pudding", grams: 200 })] }),
   "бутер ветчина сыр хлеб": parse({
     items: [
       item({ label: "Ветчина", name_en: "ham", grams: 40, grams_estimated: true, dish: "Бутерброд" }),
@@ -183,10 +184,12 @@ const PRODUCT_SCRIPT: Record<string, Record<string, unknown>> = {
 
 let llmCalls = 0;
 let lastParseSystem = "";
+let llmFailure: { step: string; error: Error } | null = null;
 const llm: LlmClient = {
   model: "scripted",
   async json<T>(req: { step: string; user: string; system?: string }) {
     llmCalls++;
+    if (llmFailure?.step === req.step) throw llmFailure.error;
     if (req.step === "parse") lastParseSystem = req.system ?? "";
     const usage = { step: req.step as "parse", promptTokens: 0, completionTokens: 0, cost: 0.0003, latencyMs: 1 };
     if (req.step === "parse" && (req as { schemaName?: string }).schemaName === "product") {
@@ -454,6 +457,49 @@ describe("profile card", () => {
     const done = await say(FRIEND, "2000-2200");
     expect(done[0].text).toContain("2 000–2 200 ккал в день");
     expect(profileRow().onboarding).toBeNull();
+  });
+});
+
+describe("recognition failures", () => {
+  const failures = [
+    { lang: "ru", step: "parse", error: Object.assign(new Error("socket failed"), { code: "FailedToOpenSocket" }) },
+    { lang: "ru", step: "pick", error: Object.assign(new Error("connection refused"), { code: "ConnectionRefused" }) },
+    { lang: "en", step: "parse", error: new DOMException("Timed out", "TimeoutError") },
+    { lang: "en", step: "pick", error: new Error("request failed", { cause: { code: "ECONNREFUSED" } }) },
+  ] as const;
+
+  for (const { lang, step, error } of failures) {
+    test(`${lang}: a connection failure during ${step} asks to retry later without logging food`, async () => {
+      const before = db.query("SELECT count(*) AS n FROM meals").get();
+      const logged = spyOn(console, "error").mockImplementation(() => {});
+      db.run("UPDATE users SET lang = ? WHERE id = ?", [lang, FRIEND]);
+      llmFailure = { step, error };
+      try {
+        const out = await say(FRIEND, "Пуддинг 200 г");
+        expect(out).toHaveLength(1);
+        expect(last(out).text).toBe(lang === "ru"
+          ? "Не удалось связаться с сервисом подсчёта. Ничего не записано. Отправь сообщение ещё раз чуть позже."
+          : "Couldn't connect to the nutrition service. Nothing was logged. Send your message again a little later.");
+        expect(db.query("SELECT count(*) AS n FROM meals").get()).toEqual(before);
+        expect(db.query("SELECT name, text FROM events WHERE user_id = ? ORDER BY id DESC LIMIT 1").get(FRIEND))
+          .toEqual({ name: "failed", text: "Пуддинг 200 г" });
+      } finally {
+        llmFailure = null;
+        db.run("UPDATE users SET lang = 'ru' WHERE id = ?", [FRIEND]);
+        logged.mockRestore();
+      }
+    });
+  }
+
+  test("an invalid model response keeps the parsing error message", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    llmFailure = { step: "parse", error: new SyntaxError("Invalid JSON") };
+    try {
+      expect(last(await say(FRIEND, "Пуддинг 200 г")).text).toBe("Не получилось разобрать, попробуй ещё раз или переформулируй.");
+    } finally {
+      llmFailure = null;
+      logged.mockRestore();
+    }
   });
 });
 

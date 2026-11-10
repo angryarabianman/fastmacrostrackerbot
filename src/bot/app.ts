@@ -1,7 +1,7 @@
 import { Bot, type Context, InlineKeyboard, InputFile } from "grammy";
 import { dayKey, localTime, weekDays } from "../core/days";
 import { aliasKey } from "../core/food-repo";
-import type { LlmClient } from "../core/llm";
+import { isConnectionError, type LlmClient } from "../core/llm";
 import { dailyNorm } from "../core/norms";
 import { cookedRatio, recognize } from "../core/recognize";
 import { calcRange, type Range, weekSummary } from "../core/week";
@@ -1038,7 +1038,7 @@ export function createBot(cfg: BotConfig) {
     } catch (e) {
       console.error("recognize failed", e);
       await s.recordCall(u.id, day, at.getTime(), 0);
-      return answerProblem(ctx, "failed", t.failed, {});
+      return answerProblem(ctx, "failed", isConnectionError(e) ? t.connectionFailed : t.failed, {});
     }
     await s.recordCall(u.id, day, at.getTime(), r.usage.reduce((a, x) => a + x.cost, 0));
     const items = r.items.map(toMealItem);

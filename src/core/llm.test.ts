@@ -1,6 +1,30 @@
 // Fallback timing of the model chain against a fake OpenRouter (no network, no cost).
 import { afterEach, describe, expect, test } from "bun:test";
-import { openRouterChain } from "./llm";
+import { isConnectionError, openRouterChain } from "./llm";
+
+describe("connection errors", () => {
+  test.each(["FailedToOpenSocket", "ConnectionRefused", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "ETIMEDOUT"])("recognizes %s", (code) => {
+    expect(isConnectionError(Object.assign(new Error("connection failed"), { code }))).toBe(true);
+  });
+
+  test("recognizes timeouts and wrapped fetch errors", () => {
+    expect(isConnectionError(new DOMException("Timed out", "TimeoutError"))).toBe(true);
+    expect(isConnectionError(new TypeError("fetch failed"))).toBe(true);
+    expect(isConnectionError(new Error("request failed", { cause: { code: "EAI_AGAIN" } }))).toBe(true);
+  });
+
+  test("does not classify parsing or programming errors as connection failures", () => {
+    for (const error of [new SyntaxError("Invalid JSON"), new TypeError("Cannot read properties of null"), new Error("OpenRouter 400"), null, "ConnectionRefused"]) {
+      expect(isConnectionError(error)).toBe(false);
+    }
+  });
+
+  test("handles a cyclic error cause", () => {
+    const error = new Error("unexpected error");
+    error.cause = error;
+    expect(isConnectionError(error)).toBe(false);
+  });
+});
 
 type Behaviour = { delayMs?: number; status?: number };
 let behaviour: Record<string, Behaviour> = {};

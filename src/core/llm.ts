@@ -19,6 +19,24 @@ export interface LlmClient {
   json<T>(req: JsonRequest): Promise<{ data: T; usage: Usage }>;
 }
 
+const CONNECTION_ERROR_CODES = new Set([
+  "FailedToOpenSocket", "ConnectionRefused", "ConnectionClosed", "ECONNREFUSED", "ECONNRESET",
+  "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "ENETUNREACH", "EHOSTUNREACH",
+]);
+
+/** Fetch failures differ by runtime; Node may wrap the socket error in a cause. */
+export function isConnectionError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  while (error && typeof error === "object" && !seen.has(error)) {
+    seen.add(error);
+    const e = error as { code?: string; name?: string; message?: string; cause?: unknown };
+    if (CONNECTION_ERROR_CODES.has(e.code ?? "") || e.name === "TimeoutError") return true;
+    if (e.name === "TypeError" && /^(fetch failed|failed to fetch|network request failed)$/i.test(e.message ?? "")) return true;
+    error = e.cause;
+  }
+  return false;
+}
+
 /**
  * Chosen by eval (2026-11-05): free Nemotron 3.5 Super VL passed 96% of cases at $0 (p50 2.8 s, but spikes up to 30 s,
  * shared free limits of 20 req/min and 1000/day). DeepSeek V4.1 Flash (92%, ~$0.27 per 1k messages) takes over
