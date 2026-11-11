@@ -8,6 +8,7 @@ import type { Sql } from "./sql";
 import { recipeItem } from "./meal-items";
 
 export type Lang = "ru" | "en";
+export type MealUi = "text" | "widget";
 export type UserStatus = "pending" | "approved" | "rejected" | "banned";
 
 export interface Onboarding {
@@ -49,11 +50,15 @@ export interface User {
   pending_input: PendingInput | null;
   /** background of the /week picture, picked by the user to match their Telegram theme; null = light */
   theme: "light" | "dark" | null;
+  /** Explicit presentation preference; null keeps text until the user opts in. */
+  meal_ui: MealUi | null;
+  /** First invitation attempt; stored before sending to guarantee at most one attempt. */
+  meal_ui_offer_at: number | null;
 }
 
 /** What the next text message is an answer to. */
 export type PendingInput =
-  | { kind: "editor"; session_id: number; prompt_id: number; reply_ids?: number[]; at: number; revision: number; chat_id: number }
+  | { kind: "editor"; session_id: number; prompt_id: number; prompt_text?: string; reply_ids?: number[]; at: number; revision: number; chat_id: number }
   | { kind: "product_info"; meal_id: number; index: number }
   | { kind: "recipe_name"; meal_id: number | null; draft_id: number | null }
   | { kind: "recipe_servings"; draft_id: number };
@@ -252,6 +257,10 @@ export function createStore(sql: Sql) {
     },
     async listUsers() {
       return (await sql.all<UserRow>("SELECT * FROM users ORDER BY created_at")).map((r) => parseUser(r)!);
+    },
+    async claimMealUiOffer(id: number, at: number) {
+      const result = await sql.run("UPDATE users SET meal_ui_offer_at = ? WHERE id = ? AND meal_ui_offer_at IS NULL AND meal_ui IS NULL", at, id);
+      return result.changes === 1;
     },
 
     // ---- meals ----

@@ -9,11 +9,11 @@ export async function sendCard(ctx: Context, body: string, keyboard: InlineKeybo
     page += (page ? "\n\n" : "") + block;
   }
   pages.push(page);
-  let messageId: number | undefined;
+  let lastMessage: Awaited<ReturnType<Context["reply"]>> | undefined;
   for (const [i, text] of pages.entries()) {
     const options = { parse_mode: "HTML" as const, reply_markup: i === pages.length - 1 ? keyboard : undefined };
     const message = edit && i === 0 ? await ctx.editMessageText(text, options) : await ctx.reply(text, options);
-    if (typeof message === "object") messageId = message.message_id;
+    if (typeof message === "object" && "text" in message) lastMessage = message;
   }
-  return messageId;
+  return lastMessage;
 }

@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
   tz TEXT NOT NULL DEFAULT 'Europe/Athens',
   profile TEXT,                          -- JSON Profile; null until onboarding is done
   onboarding TEXT,                       -- JSON {step, draft} while the profile is being filled
+  meal_ui TEXT,                          -- text | widget; null keeps text until an explicit choice
+  meal_ui_offer_at INTEGER,               -- first offer attempt; never repeat it after restart
   pending_edit_meal INTEGER              -- meal picked with the "Edit" button, applies to the next message
 );
 CREATE TABLE IF NOT EXISTS meals (
@@ -102,6 +104,8 @@ const ADDED_COLUMNS = [
   "ALTER TABLE users ADD COLUMN theme TEXT",           // light | dark: the /week picture; null = light
   "ALTER TABLE users ADD COLUMN pending_edit_at INTEGER", // when pending_edit_meal was set: it lasts FIX_MINUTES
   "ALTER TABLE users ADD COLUMN recent_info TEXT",      // JSON {meal_id, index, at}: the last product given values with 🏷
+  "ALTER TABLE users ADD COLUMN meal_ui TEXT",
+  "ALTER TABLE users ADD COLUMN meal_ui_offer_at INTEGER",
 ];
 
 export async function migrate(sql: Sql) {

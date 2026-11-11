@@ -48,6 +48,7 @@ const bot = createBot({
   sql,
   llm: openRouterChain({ apiKey, specs: model }),
   adminId,
+  mealUi: process.env.KBJU_MEAL_UI === "widget" ? "widget" : "text",
   limits: { perDay: Number(process.env.LIMIT_PER_DAY ?? 50), perMinute: Number(process.env.LIMIT_PER_MINUTE ?? 5) },
   renderPng,
 });
@@ -55,4 +56,5 @@ await setCommands(bot);
 // a webhook (set later for Cloudflare) blocks long polling
 await bot.api.deleteWebhook();
 console.log(`model: ${model}; admin: ${adminId ?? "not set — send /start to the bot to get your id"}`);
-await bot.start({ timeout: POLL_TIMEOUT_SECONDS, onStart: (me) => console.log(`@${me.username} is running. Ctrl-C to stop.`) });
+await bot.start({ timeout: POLL_TIMEOUT_SECONDS, allowed_updates: ["message", "callback_query", "widget_query" as never],
+  onStart: (me) => console.log(`@${me.username} is running. Ctrl-C to stop.`) });

@@ -1,4 +1,4 @@
-import { Bot, type Context, InlineKeyboard, InputFile } from "grammy";
+import { Bot, InlineKeyboard, InputFile } from "grammy";
 import { dayKey, localTime, weekDays } from "../core/days";
 import { aliasKey } from "../core/food-repo";
 import { isConnectionError, type LlmClient } from "../core/llm";
@@ -22,6 +22,11 @@ import { logPollingFailures, measureUpdates, resilientCallbacks, TELEGRAM_TIMEOU
 import { sharesWord } from "../core/text";
 import { applyFactor, findUnit, gramsFor, type Ingredient, infoToProduct, needsCookedConversion, type Product, type ProductInfo, recipeNutrition, unitForEntry } from "../core/products";
 import { rounded, scale } from "../core/nutrition";
+import { BotContext } from "./context";
+import { createMealWidget } from "./meal-widget";
+import { widgetIngress, widgetQuery } from "./meal-widget/api";
+import { createMealUiPreferences } from "./meal-widget/preferences";
+import { processingFeedback } from "./processing";
 
 
 /** How long «Изменить вес или продукты» waits for the fix. */
@@ -34,13 +39,15 @@ export interface BotConfig {
   adminId: number | null;
   limits: { perDay: number; perMinute: number };
   now?: () => Date;
+  /** Widget availability switch. User preferences apply only while this is widget. */
+  mealUi?: "text" | "widget";
   /** SVG → PNG for the /week picture; without it /week is sent as text */
   renderPng?: (svg: string) => Promise<Uint8Array>;
   /** skips the getMe call on start; used by tests */
   botInfo?: ConstructorParameters<typeof Bot>[1] extends infer O ? (O extends { botInfo?: infer B } ? B : never) : never;
 }
 
-type Ctx = Context & { user: User };
+type Ctx = BotContext;
 
 const HTML = { parse_mode: "HTML" as const };
 const DAY_MS = 86_400_000;
@@ -50,12 +57,14 @@ const DAY = String.raw`\d{4}-\d{2}-\d{2}`;
 const CONFETTI_EFFECT = "5046509860389126442";
 
 export function createBot(cfg: BotConfig) {
-  const bot = new Bot<Ctx>(cfg.token, { client: { timeoutSeconds: TELEGRAM_TIMEOUT_SECONDS }, ...(cfg.botInfo ? { botInfo: cfg.botInfo } : {}) });
+  const bot = new Bot<Ctx>(cfg.token, { ContextConstructor: BotContext, client: { timeoutSeconds: TELEGRAM_TIMEOUT_SECONDS }, ...(cfg.botInfo ? { botInfo: cfg.botInfo } : {}) });
   bot.api.config.use(logPollingFailures);
+  bot.use(widgetIngress);
   const s = createStore(cfg.sql);
   const foods = s.foods();
   const aliases = s.aliases();
   const now = cfg.now ?? (() => new Date());
+  const mealUi = createMealUiPreferences({ mode: cfg.mealUi, store: s, now });
 
   // ---------- usage statistics, for the admin's hidden /stats ----------
 
@@ -141,6 +150,9 @@ export function createBot(cfg: BotConfig) {
     await ctx.reply(ctx.user.status === "pending" ? t.pending : t.closed);
   });
 
+  const feedback = processingFeedback<Ctx>(ctx => texts(ctx.user.lang).processing);
+  bot.use((ctx, next) => ctx.user.profile && !ctx.user.onboarding ? feedback(ctx, next) : next());
+
   // any command abandons a half-done profile edit, so the next message is not taken as its answer
   bot.use(async (ctx, next) => {
     if (ctx.callbackQuery?.data && !ctx.callbackQuery.data.startsWith("ux:") && ctx.user.pending_input?.kind === "editor") {
@@ -157,7 +169,7 @@ export function createBot(cfg: BotConfig) {
 
   // every button and command; onboarding buttons are a one-time flow and would only crowd the stats
   bot.use(async (ctx, next) => {
-    const data = ctx.callbackQuery?.data;
+    const data = ctx.callbackQuery?.data ?? widgetQuery(ctx)?.data;
     const cmd = ctx.message?.text?.match(/^\/(\w+)/)?.[1];
     if (data && !data.startsWith("ob:")) await track(ctx.user.id, "btn", buttonName(data));
     else if (cmd && !(cmd === "stats" && ctx.user.id === cfg.adminId)) await track(ctx.user.id, "cmd", `/${cmd}`);
@@ -198,20 +210,21 @@ export function createBot(cfg: BotConfig) {
 
   // ---------- profile card: edit one field at a time ----------
 
-  function profileKeyboard(lang: User["lang"]) {
-    const t = texts(lang);
+  function profileKeyboard(user: User) {
+    const t = texts(user.lang);
     const kb = new InlineKeyboard();
     onboarding.EDITABLE.forEach((step, i) => {
       kb.text(t.fieldButtons[step], `pf:edit:${step}`);
       if (i % 3 === 2) kb.row();
     });
-    return kb.row().text(t.redo, "pf:redo");
+    return kb.row().text(mealUi.profileLabel(user), "pf:meal-ui").row().text(t.redo, "pf:redo");
   }
 
   const profileMessage = (u: User) => ({
     text: profileCard(u.lang, u.profile!, u.tz, u.target !== null, dailyNorm(u.profile!), rangeOf(u), now()),
-    keyboard: profileKeyboard(u.lang),
+    keyboard: profileKeyboard(u),
   });
+  mealUi.install(bot);
 
   /** A question of the edit flow, with a way back to the card. */
   function editQuestion(u: User, ob: ReturnType<typeof onboarding.start>) {
@@ -377,7 +390,20 @@ export function createBot(cfg: BotConfig) {
     await ctx.answerCallbackQuery();
   });
 
-  installMealEditor(bot, { store: s, llm: cfg.llm, now, limits: cfg.limits, mealReply });
+  const editor = installMealEditor(bot, { store: s, llm: cfg.llm, now, limits: cfg.limits, mealReply,
+    presentation: createMealWidget({ mode: cfg.mealUi, store: s, mealReply }),
+    saveMeal: askDishName,
+    showDay: async (ctx, day) => {
+      const screen = await dayScreen(ctx.user, day);
+      return ctx.reply(screen.text, { ...HTML, reply_markup: screen.keyboard });
+    },
+    reportError: async (ctx, error, operation) => {
+      // Provider errors can contain credentials or payloads: keep only safe diagnostics and the user's problem input.
+      const details = { operation, errorType: error instanceof Error ? error.name : typeof error };
+      console.error("meal editor failed", details);
+      await track(ctx.user.id, "problem", "editor_error", JSON.stringify({ ...details, input: ctx.message?.text ?? ctx.callbackQuery?.data ?? null }));
+    },
+  });
 
   // ---------- meal buttons ----------
 
@@ -393,8 +419,9 @@ export function createBot(cfg: BotConfig) {
   async function mealReply(u: User, kind: CardKind, meal: Meal, per100 = false) {
     const time = localTime(new Date(meal.created_at), u.tz);
     let text = mealCard(u.lang, kind, meal.items, meal.total, time, per100);
-    if (meal.day === dayKey(now(), u.tz)) text += `\n\n${progressLine(u.lang, await eatenOn(u, meal.day), rangeOf(u))}`;
-    return { text, keyboard: mealKeyboard(u, meal) };
+    const progress = meal.day === dayKey(now(), u.tz) ? { eaten: await eatenOn(u, meal.day), ...rangeOf(u) } : undefined;
+    if (progress) text += `\n\n${progressLine(u.lang, progress.eaten, progress)}`;
+    return { text, keyboard: mealKeyboard(u, meal), progress };
   }
 
   /** Database picks teach the shared cache; own products only remember when they were last used. */
@@ -534,6 +561,7 @@ export function createBot(cfg: BotConfig) {
       return showDay(ctx, ctx.match[2]);
     }
     await ctx.answerCallbackQuery();
+    if (await editor.showMeal(ctx, meal, "logged", { day: ctx.match[2] })) return;
     const text = mealCard(u.lang, "logged", meal.items, meal.total, localTime(new Date(meal.created_at), u.tz));
     await sendCard(ctx, text, dayMealKeyboard(u, meal, ctx.match[2]), true);
   });
@@ -574,6 +602,7 @@ export function createBot(cfg: BotConfig) {
     const t = now();
     const meal = await s.addMeal(u.id, dayKey(t, u.tz), t.getTime(), draft.text, draft.items);
     await learn(meal.items);
+    if (await editor.showMeal(ctx, meal)) return;
     const r = await mealReply(u, "logged", meal);
     await ctx.editMessageText(r.text, { ...HTML, reply_markup: r.keyboard });
   });
@@ -630,7 +659,6 @@ export function createBot(cfg: BotConfig) {
     const at = now();
     // a food message with values was already let through the limits as one message
     if (kind === "edited" && (await overLimit(ctx, at))) return false;
-    await ctx.replyWithChatAction("typing");
 
     let info: ProductInfo;
     if (typeof text !== "string") info = text; // already known, e.g. a piece weight confirmed with a button
@@ -684,6 +712,14 @@ export function createBot(cfg: BotConfig) {
       meal_id: meal.id,
       index,
     };
+    if (await editor.showMeal(ctx, updated, kind === "logged" ? "logged" : "edited", {
+      pendingProduct: { kind: "food", name: draft.name, name_en: draft.name_en, per100: draft.per100,
+        base_per100: draft.base_per100, state: draft.state, units: draft.units, recipe: null, total_grams: null, estimated: draft.estimated },
+      path: String(index), note: prod.mismatch ? t.mismatch : undefined,
+    })) {
+      await s.updateUser(u.id, { recent_info: { meal_id: meal.id, index, at: at.getTime() } });
+      return true;
+    }
     const draftId = await s.addProductDraft(u.id, at.getTime(), draft);
     const card = await mealReply(u, kind, updated);
     const kb = new InlineKeyboard().text(t.btnRemember, `pd:save:${draftId}`).row().text(t.btnOnlyNow, `pd:skip:${draftId}:${meal.id}`);
@@ -876,6 +912,7 @@ export function createBot(cfg: BotConfig) {
     const at = now();
     const meal = await s.addMeal(u.id, dayKey(at, u.tz), at.getTime(), `${p.name} × ${count}`, [item]);
     await s.touchProduct(p.id, at.getTime());
+    if (await editor.showMeal(ctx, meal)) return;
     const card = await mealReply(u, "logged", meal);
     await sendCard(ctx, card.text, card.keyboard);
   });
@@ -887,9 +924,13 @@ export function createBot(cfg: BotConfig) {
     await ctx.answerCallbackQuery();
     const meal = await ownMeal(ctx.user, Number(ctx.match[1]));
     if (!meal) return;
+    await askDishName(ctx, meal);
+  });
+
+  async function askDishName(ctx: Ctx, meal: Meal) {
     await s.updateUser(ctx.user.id, { pending_input: { kind: "recipe_name", meal_id: meal.id, draft_id: null }, pending_edit_meal: null });
     await ctx.reply(texts(ctx.user.lang).askDishName, HTML);
-  });
+  }
 
   async function answerDishName(ctx: Ctx, pend: { meal_id: number | null; draft_id: number | null }, text: string) {
     const u = ctx.user;
@@ -978,6 +1019,7 @@ export function createBot(cfg: BotConfig) {
     };
     if (choice.product_id) await s.touchProduct(choice.product_id, now().getTime());
     const updated = await s.updateMealItems(meal.id, meal.items.map((x, i) => (i === index ? next : x)));
+    if (await editor.showMeal(ctx, updated, "edited")) return;
     const card = await mealReply(u, "edited", updated);
     await sendCard(ctx, card.text, card.keyboard, true);
   });
@@ -1025,7 +1067,6 @@ export function createBot(cfg: BotConfig) {
     if ((await s.messagesToday(u.id, day)) >= cfg.limits.perDay) return answerProblem(ctx, "limit", t.limitDay(cfg.limits.perDay), {});
     if ((await s.callsSince(u.id, at.getTime() - 60_000)) >= cfg.limits.perMinute) return answerProblem(ctx, "limit", t.limitMinute, {});
 
-    await ctx.replyWithChatAction("typing");
     const editTarget = fixStillWaits(u) ? u.pending_edit_meal : null;
     if (u.pending_edit_meal) await s.updateUser(u.id, { pending_edit_meal: null });
     // the parser is told which entry is being fixed: from the text alone a meal typed again looks like a new one
@@ -1066,6 +1107,7 @@ export function createBot(cfg: BotConfig) {
     switch (r.intent) {
       case "log": {
         if (!items.length) return answerProblem(ctx, "not_understood", t.other);
+        if (!fixingMeal) await mealUi.offer(ctx);
         // the meal typed again after «Изменить вес или продукты» fixes that entry, it is not eaten twice
         const merged = fixingMeal ? mergeRetyped(fixingMeal.items, items) : null;
         const meal = fixingMeal && merged
@@ -1079,11 +1121,13 @@ export function createBot(cfg: BotConfig) {
           if (x.parsed.label_text) shown = (await applyProductInfo(ctx, meal.id, merged?.positions[i] ?? i, x.parsed.label_text, kind)) || shown;
         }
         if (shown) return;
+        if (await editor.showMeal(ctx, meal, kind)) return;
         const card = await mealReply(u, kind, meal);
         return sendCard(ctx, card.text, card.keyboard);
       }
       case "info": {
         if (!items.length) return answerProblem(ctx, "not_understood", t.other);
+        await mealUi.offer(ctx);
         const draftId = await s.addDraft(u.id, at.getTime(), text, items);
         return sendCard(ctx, mealCard(u.lang, "info", items, r.total), new InlineKeyboard().text(t.btnLog, `draft:log:${draftId}`));
       }
@@ -1102,7 +1146,8 @@ export function createBot(cfg: BotConfig) {
         const card = await mealReply(u, "edited", updated);
         if (res.missed.length) await problem(ctx, "edit_missed");
         const reply = res.missed.length ? `${card.text}\n\n${t.editMissed(esc(res.missed.join(", ")))}` : card.text;
-        await sendCard(ctx, reply, card.keyboard);
+        if (!await editor.showMeal(ctx, updated, "edited", { note: res.missed.length ? t.editMissed(res.missed.join(", ")) : undefined }))
+          await sendCard(ctx, reply, card.keyboard);
         if (values) await answerProblem(ctx, "values_hint", t.valuesAfterEdit, { ...HTML, reply_markup: valuesButtons(u, updated, ":x") });
         return;
       }

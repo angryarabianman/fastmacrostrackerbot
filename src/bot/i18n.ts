@@ -1,5 +1,5 @@
 import type { DailyActivity, Goal, Sex } from "../core/norms";
-import type { Lang } from "./store";
+import type { Lang, MealUi } from "./store";
 
 export const langOf = (code?: string): Lang => (code && /^(ru|uk|be|kk)/.test(code) ? "ru" : "en");
 
@@ -84,7 +84,7 @@ const ru = {
     "Я посчитаю КБЖУ и запишу в сегодняшний день. Под каждой записью есть кнопки «Изменить» и «Удалить».\n\n" +
     "/today — что съедено сегодня; нажми на приём, чтобы изменить или удалить\n" +
     "/week — итоги недели\n" +
-    "/profile — изменить профиль и норму\n" +
+    "/profile — профиль, норма и вид записей\n" +
     "/products — сохранённые продукты и блюда\n\n" +
     "Другая марка или свой вес штуки: под записью нажми «Изменить» → продукт → «КБЖУ» или сразу напиши КБЖУ рядом: " +
     "<i>творожный сыр 120г, 116 ккал Б 6 Ж 7 У 5 на 100г</i>\n" +
@@ -96,9 +96,27 @@ const ru = {
   limitMinute: "Слишком часто — подожди минуту.",
   failed: "Не получилось разобрать, попробуй ещё раз или переформулируй.",
   connectionFailed: "Не удалось связаться с сервисом подсчёта. Ничего не записано. Отправь сообщение ещё раз чуть позже.",
+  processing: "Всё ещё обрабатываю сообщение. Повторять его не нужно.",
 
+  mealUi: {
+    modes: { text: "Обычный текст", widget: "Карточки" },
+    field: (mode: string) => `Вид записей: ${mode}`,
+    settings: "<b>Вид записей о еде</b>\n\n<b>Обычный текст</b> — список продуктов и кнопки под сообщением.\n<b>Карточки</b> — вес и КБЖУ видны сразу, кнопки изменения открываются по нажатию на продукт. В длинных записях продукты разделены на страницы.\n\nЕду, новый вес и КБЖУ в обоих видах пиши обычным сообщением. Здесь можно в любой момент переключиться обратно. Выбранный вид будет использоваться для новых записей и при открытии старых.",
+    offer: "<b>Попробуем новый вид записей о еде?</b>\n\nВ карточке сразу видны вес и КБЖУ, а кнопки изменения находятся рядом с продуктом — нажми на него. Длинные списки разделены на страницы. Еду, новый вес и КБЖУ по-прежнему пиши обычным сообщением.\n\nВернуться к обычному тексту можно в /profile → «Вид записей». Сейчас посчитаю как обычно; отвечать на это предложение необязательно.",
+    tryCards: "Попробовать карточки", keepText: "Оставить обычный текст", openSettings: "Настроить вид записей",
+    selected: (mode: MealUi) => `${mode === "widget" ? "Включены карточки." : "Включён обычный текст."}\n\nТак будут выглядеть новые записи и старые, если открыть их снова. Сменить вид можно в /profile → «Вид записей». Уже сохранённая еда останется на месте.`,
+    unavailable: "Карточки сейчас недоступны. Пока записи показываются обычным текстом.",
+  },
+  widget: {
+    per100: "На 100 г", perAmount: "На порцию",
+    saveMeal: "Сохранить блюдо", deleteMeal: "Удалить приём",
+    more: "⋯", pending: "Обновляю…",
+    textOpened: "Открыта текстовая версия этой записи. Используй кнопки под ней. Вид записей можно поменять в /profile.",
+    failed: "Не получилось обновить. Попробуй ещё раз. Вид записей — в /profile.",
+    macroLabels: ["Б", "Ж", "У"],
+  },
   editor: {
-    quantity: "Количество", checkMacros: "Проверить КБЖУ", apply: "Применить", revise: "Ввести заново",
+    quantity: "Количество/Вес", checkMacros: "Проверить КБЖУ", apply: "Применить", revise: "Ввести заново",
     macroPreview: "Изменения ещё не сохранены. «Применить» сохранит эти значения. Можно отправить новый вариант сообщением.",
     macrosUnchanged: "Все значения оставлены прежними. Изменения не вносил.",
     macrosNotOpen: "Сейчас ввод КБЖУ не открыт. Нажми «КБЖУ» у нужного продукта, затем отправь значения. Новую еду можно написать вместе с названием.",
@@ -107,7 +125,7 @@ const ru = {
       negative: "КБЖУ не могут быть отрицательными. Минус отдельно означает «оставить прежнее значение»: 90 - 1 0.",
       tooMany: "Здесь только четыре значения: К → Б → Ж → У. Ты ввёл больше четырёх. Например: 90 - 1 0.",
       duplicate: "Одно значение указано дважды. Введи каждое один раз по порядку К → Б → Ж → У: 90 20 1 0.",
-      mixedUnits: "Сейчас вводишь КБЖУ. Количество и вес штуки меняются отдельно: «Количество» → «Вес 1 шт».",
+      mixedUnits: "Сейчас вводишь КБЖУ. Количество и вес штуки меняются отдельно: «Количество/Вес» → «Вес 1 шт».",
     },
     macroOutOfRange: (field: string, max: number) => `Проверь «${field}»: допустимо от 0 до ${max} для выбранной основы расчёта.`,
     perUnit: (unit: string) => `КБЖУ на 1 ${unit}`,
@@ -117,8 +135,8 @@ const ru = {
     askQuantity: "Введи количество: <b>150 г</b> или <b>5 шт.</b> Можно просто <b>150</b> — это 150 г.",
     askPiece: (name: string, unit: string) => `<b>${name}</b> — сколько граммов весит 1 ${unit}? Введи число, например: <b>30</b>.`,
     askMacros: "Введи числа по порядку К → Б → Ж → У: <b>90 20 1 0</b>.\nМожно только калории: <b>90</b>, или калории и белок: <b>90 20</b>. Остальные значения сохранятся.\nЧтобы пропустить значение, поставь минус: <b>90 - 1 0</b> — белок останется прежним.",
-    invalidQuantity: "Нужен вес больше 0 и до 10 000 г или количество до 1 000 шт., например: 150 г или 5 шт. Для выхода нажми «Отмена».",
-    invalidMacros: "Введи от 1 до 4 чисел по порядку К → Б → Ж → У: 90, 90 20 или 90 20 1 0. Чтобы оставить значение прежним, поставь минус: 90 - 1 0. Вес штуки меняется в «Количество».",
+    invalidQuantity: "Нужен вес больше 0 и до 10 000 г или количество до 1 000 шт., например: 150 г или 5 шт. Для выхода нажми «← Назад».",
+    invalidMacros: "Введи от 1 до 4 чисел по порядку К → Б → Ж → У: 90, 90 20 или 90 20 1 0. Чтобы оставить значение прежним, поставь минус: 90 - 1 0. Вес штуки меняется в «Количество/Вес».",
     values: (k: string, p: string, f: string, c: string) => `${k} ккал · Б ${p} · Ж ${f} · У ${c}`,
     inAmount: (amount: string) => `В твоих ${amount}:`,
     retained: (fields: string) => `Без изменений: ${fields}.`,
@@ -285,7 +303,7 @@ const ru = {
       pf: "профиль", rs: "выбрал порции рецепта", rl: "записал из рецепта",
       not_understood: "не понял", edit_missed: "не нашёл, что править", nothing_to_edit: "нечего править",
       values_hint: "КБЖУ в правке → 🏷", label_unread: "не разобрал КБЖУ", failed: "сбой распознавания", error: "ошибка бота", week_picture: "не нарисовалась /week",
-      limit: "упёрся в лимит", slow_reply: "медленный ответ",
+      limit: "упёрся в лимит", slow_reply: "медленный ответ", editor_error: "сбой редактора",
       "wk:theme:dark": "тёмная тема /week", "wk:theme:light": "светлая тема /week",
       "pr:open": "открыл сохранённое", "pr:list": "список сохранённого", "meal:view": "показ КБЖУ на 100 г",
       "editor:item": "выбрал продукт", "editor:edit": "изменить состав", "editor:card": "карточка еды",
@@ -376,7 +394,7 @@ const en: Dict = {
     "I'll count the calories and macros and add them to today. Every entry has Edit and Delete buttons.\n\n" +
     "/today — what you've eaten today; tap a meal to edit or delete it\n" +
     "/week — your week so far\n" +
-    "/profile — change your profile and target\n" +
+    "/profile — profile, target and meal display\n" +
     "/products — saved products and dishes\n\n" +
     "Another brand or your own piece weight: tap Edit → product → Macros under an entry, or type the values right away: " +
     "<i>cream cheese 120g, 116 kcal P 6 F 7 C 5 per 100g</i>\n" +
@@ -388,9 +406,27 @@ const en: Dict = {
   limitMinute: "Too fast — wait a minute.",
   failed: "Couldn't read that, try again or rephrase.",
   connectionFailed: "Couldn't connect to the nutrition service. Nothing was logged. Send your message again a little later.",
+  processing: "Still processing your message. You don't need to send it again.",
 
+  mealUi: {
+    modes: { text: "Plain text", widget: "Cards" },
+    field: mode => `Meal display: ${mode}`,
+    settings: "<b>Meal display</b>\n\n<b>Plain text</b> — a food list with buttons below the message.\n<b>Cards</b> — amounts, calories and macros are always visible; tap a food for its editing buttons. Long food lists have pages.\n\nIn both views, send food, new amounts and macros as normal messages. You can switch back here any time. Your choice applies to meals opened from now on.",
+    offer: "<b>Try a new look for your meals?</b>\n\nCards show amounts, calories and macros right away. Tap a food to reveal editing buttons beside it. Long food lists have pages. Keep sending food, new amounts and macros as normal messages.\n\nYou can switch back to plain text in /profile → “Meal display”. I'll count this meal as usual; you don't have to answer this invitation.",
+    tryCards: "Try cards", keepText: "Keep plain text", openSettings: "Meal display settings",
+    selected: mode => `${mode === "widget" ? "Cards enabled." : "Plain text enabled."}\n\nMeals opened from now on will use this view. Change it in /profile → “Meal display”. Your saved meals are unchanged.`,
+    unavailable: "Cards are currently unavailable. Meals are shown as plain text for now.",
+  },
+  widget: {
+    per100: "Per 100 g", perAmount: "For this amount",
+    saveMeal: "Save as dish", deleteMeal: "Delete meal",
+    more: "⋯", pending: "Updating…",
+    textOpened: "This meal is open as text. Use the buttons below that version. Change your meal display in /profile.",
+    failed: "Couldn't update. Try again. Change your meal display in /profile.",
+    macroLabels: ["P", "F", "C"],
+  },
   editor: {
-    quantity: "Amount", checkMacros: "Check macros", apply: "Apply", revise: "Enter again",
+    quantity: "Amount/Weight", checkMacros: "Check macros", apply: "Apply", revise: "Enter again",
     macroPreview: "Changes are not saved yet. Apply saves these values. You can send a new version as a message.",
     macrosUnchanged: "All values are unchanged. No changes were made.",
     macrosNotOpen: "Macro input is not open. Tap Macros for the product, then send the values. To log new food, include its name.",
@@ -399,7 +435,7 @@ const en: Dict = {
       negative: "Macros cannot be negative. A separate minus sign keeps the previous value: 90 - 1 0.",
       tooMany: "There are only four values: calories, protein, fat, carbs. You entered more than four. For example: 90 - 1 0.",
       duplicate: "A value is listed twice. Enter each once in calorie, protein, fat, carb order: 90 20 1 0.",
-      mixedUnits: "You are entering macros. Change the amount and unit weight separately under Amount → Weight of 1 pc.",
+      mixedUnits: "You are entering macros. Change the amount and unit weight separately under Amount/Weight → Weight of 1 pc.",
     },
     macroOutOfRange: (field, max) => `Check ${field}: enter a value from 0 to ${max} for the selected basis.`,
     perUnit: (unit) => `Macros per 1 ${unit}`,
@@ -409,8 +445,8 @@ const en: Dict = {
     askQuantity: "Enter the amount: <b>150 g</b> or <b>5 pcs</b>. Or just <b>150</b> for 150 g.",
     askPiece: (name, unit) => `<b>${name}</b> — how many grams does 1 ${unit} weigh? Enter a number, e.g. <b>30</b>.`,
     askMacros: "Enter calories, protein, fat, carbs in order: <b>90 20 1 0</b>.\nCalories only: <b>90</b>; calories and protein: <b>90 20</b>. Other values stay unchanged.\nUse a minus sign to skip a value: <b>90 - 1 0</b> keeps protein unchanged.",
-    invalidQuantity: "Enter a weight above 0 and up to 10,000 g or a count up to 1,000, e.g. 150 g or 5 pcs. Tap Cancel to leave.",
-    invalidMacros: "Enter 1 to 4 numbers in calorie, protein, fat, carb order: 90, 90 20 or 90 20 1 0. Use a minus sign to keep a value unchanged: 90 - 1 0. Change the piece weight under Amount.",
+    invalidQuantity: "Enter a weight above 0 and up to 10,000 g or a count up to 1,000, e.g. 150 g or 5 pcs. Tap ← Back to leave.",
+    invalidMacros: "Enter 1 to 4 numbers in calorie, protein, fat, carb order: 90, 90 20 or 90 20 1 0. Use a minus sign to keep a value unchanged: 90 - 1 0. Change the piece weight under Amount/Weight.",
     values: (k, p, f, c) => `${k} kcal · P ${p} · F ${f} · C ${c}`,
     inAmount: (amount) => `In your ${amount}:`,
     retained: (fields) => `Unchanged: ${fields}.`,
@@ -572,7 +608,7 @@ const en: Dict = {
       pf: "profile", rs: "picked recipe servings", rl: "logged from a recipe",
       not_understood: "not understood", edit_missed: "edit target not found", nothing_to_edit: "nothing to edit",
       values_hint: "macros in an edit → 🏷", label_unread: "macros not read", failed: "recognition failed", error: "bot error", week_picture: "/week picture failed",
-      limit: "hit a limit", slow_reply: "slow response",
+      limit: "hit a limit", slow_reply: "slow response", editor_error: "editor failed",
       "wk:theme:dark": "dark theme /week", "wk:theme:light": "light theme /week",
       "pr:open": "opened saved item", "pr:list": "saved items", "meal:view": "show per 100 g",
       "editor:item": "picked product", "editor:edit": "edit ingredients", "editor:card": "food card",

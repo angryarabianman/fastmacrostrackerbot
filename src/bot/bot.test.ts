@@ -380,7 +380,7 @@ describe("profile card", () => {
     expect(card.text).toContain("2 000–2 200 ккал</b> · своя");
     expect(buttons(card)).toEqual([
       "pf:edit:sex", "pf:edit:age", "pf:edit:height", "pf:edit:weight", "pf:edit:gym", "pf:edit:activity",
-      "pf:edit:goal", "pf:edit:norm", "pf:edit:tz", "pf:edit:lang", "pf:redo",
+      "pf:edit:goal", "pf:edit:norm", "pf:edit:tz", "pf:edit:lang", "pf:meal-ui", "pf:redo",
     ]);
     expect(profileRow().onboarding).toBeNull();
   });
@@ -736,7 +736,8 @@ describe("food", () => {
 
     test("«Изменить» keeps the way back to the day", async () => {
       const menu = last(await tap(FRIEND, `dv:e:${id}:${day}`));
-      expect(menu.text).toContain("Выбери продукт");
+      expect(menu.text).not.toContain("Выбери продукт");
+      expect(menu.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toContain("Количество/Вес");
       const back = last(await tap(FRIEND, labeled(menu, "← Назад")));
       expect(buttons(back)).toContain(`dv:day:${day}`);
     });
@@ -782,12 +783,12 @@ describe("food", () => {
     const firstItemKcal = (text: string) => Number(text.match(/<code>≈?([\d ]+) ккал/)?.[1].replace(/\D/g, "") ?? NaN);
     let tvorogMeal = 0;
 
-    test("«Изменить» turns the card buttons into its products", async () => {
+    test("«Изменить» opens the only product and retains adding food", async () => {
       const card = last(await say(FRIEND, "творог 200г"));
       tvorogMeal = Number(buttons(card)[0].split(":")[2]);
       const menu = last(await tap(FRIEND, `meal:edit:${tvorogMeal}`));
       expect(menu.method).toBe("editMessageText");
-      expect(menu.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["Творог · 200 г", "Добавить продукт", "← Назад"]);
+      expect(menu.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toEqual(["КБЖУ", "Количество/Вес", "Добавить продукт", "Удалить", "← Назад"]);
       expect(buttons(menu).some((b) => b.startsWith("meal:fix:"))).toBe(false);
     });
 
@@ -869,15 +870,13 @@ describe("food", () => {
       const card = last(await say(FRIEND, "творог 200г"));
       const mealId = Number(buttons(card)[0].split(":")[2]);
       const edit = last(await tap(FRIEND, `meal:edit:${mealId}`));
-      const product = last(await tap(FRIEND, buttons(edit)[0]));
-      const macros = last(await tap(FRIEND, labeled(product, "КБЖУ")));
+      const macros = last(await tap(FRIEND, labeled(edit, "КБЖУ")));
       expect(macros.reply_markup?.inline_keyboard.flat().map((b) => b.text)).not.toContain("Считать по общей базе");
       const switched = last(await tap(FRIEND, `alt:s:${mealId}:0:0`));
       expect(switched.text).toContain("<b>Творог</b> · 200 г");
       expect(switched.text).not.toContain("по сохранённым данным");
       const menu = last(await tap(FRIEND, labeled(switched, "Изменить")));
-      const picked = last(await tap(FRIEND, buttons(menu)[0]));
-      const values = (await tap(FRIEND, labeled(picked, "КБЖУ"))).find((s) => s.reply_markup?.inline_keyboard?.some((r) => r.some((b) => b.text === "Считать по моим данным")))!;
+      const values = (await tap(FRIEND, labeled(menu, "КБЖУ"))).find((s) => s.reply_markup?.inline_keyboard?.some((r) => r.some((b) => b.text === "Считать по моим данным")))!;
       const back = last(await tap(FRIEND, labeled(values, "Считать по моим данным")));
       expect(back.text).toContain("<b>Творог Простоквашино 5%</b>");
       expect(back.text).toContain("по сохранённым данным");
@@ -1118,7 +1117,7 @@ describe("food", () => {
       const ingredient = ingredientButtons.find((b) => b.text.startsWith(`${label} ·`))!;
       const product = last(await tap(FRIEND, ingredient.callback_data));
       expect(product.text).toContain(`<b>${label}</b>`);
-      expect(product.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toContain("Количество");
+      expect(product.reply_markup!.inline_keyboard.flat().map((b) => b.text)).toContain("Количество/Вес");
     }
     expect(llmCalls).toBe(before);
   });

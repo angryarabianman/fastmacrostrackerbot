@@ -41,6 +41,12 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
   `store.ts` data access, `sql.ts` schema and migrations, `onboarding.ts`, `edits.ts` («курица была 250»),
   `stats.ts` the admin's `/stats` (hidden: never in the command menu or /help; message text is kept only for problems),
   `week-image.ts` the /week picture as SVG plus its caption (light and dark backgrounds, the user's choice is stored).
+  Meal edits live in `meal-editor.ts`; session types in `meal-editor-state.ts`, text rendering in `meal-editor-text.ts`,
+  and the optional presentation contract in `meal-presentation.ts`. `meal-widget/` implements the widget experiment
+  and `meal-widget/preferences.ts` owns per-user display choices and the one-time invitation. Its specification,
+  protocol and removal procedure are in `docs/meal-ui.md`.
+  `processing.ts` supplies transient slow-processing feedback and typing renewal; it must never block calculations
+  or leave a delayed progress notice after the result.
 - `src/local/` — running on this machine: bun:sqlite adapter, `bot-local.ts`, `refresh-foods.ts`, `png.ts` (SVG → PNG with
   resvg-wasm and the Inter font from `assets/fonts/`; ~40 ms a picture). On Cloudflare's free plan (10 ms CPU a request)
   the picture will not fit: without `renderPng` the bot sends /week as text.
@@ -106,6 +112,24 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
 - Never change git identity or push anywhere but the owner's personal GitHub (see Git).
 
 ## Making changes
+
+- **Meal UI experiment:** `KBJU_MEAL_UI=text` is the default kill switch; `widget` enables user-selectable native HTML
+  meal cards. Users choose in `/profile`; `users.meal_ui` stores an explicit choice. A null preference keeps every user,
+  including the admin, on text. The flag enables availability only; never opt anyone in automatically.
+  `meal_ui_offer_at` atomically records the first invitation
+  attempt before a successful food result; never send it again after restart or on non-food messages.
+  Admin status must not suppress this invitation; only an explicit choice or prior attempt does.
+  Keep widget markup, preferences, state encoding and new Bot API SDK casts inside `src/bot/meal-widget/`.
+  Widget actions must use the shared editor's ownership/revision checks and nutrition operations, never duplicate them
+  in browser code. Keep nutrition visible before selection; hide only actions. Text entry stays in ordinary chat.
+  General meal actions use native inline buttons below the widget and stay visible during ingredient editing.
+  HTML contains ingredient editing only; keep the total, macros and daily progress visible in every active state.
+  Native widget callbacks must pass the same message-binding, preference and retirement checks as widget queries.
+  Display mode changes belong only in `/profile`; never add a text-mode switch to widgets. Handle already-sent legacy
+  buttons safely: transition once, then ignore retired widget queries without resetting text-editor input or sending cards.
+  Test per-user switching, one-time offers, text mode, widget mode, API fallback and old widget queries after disabling
+  the flag. User preference migrations are additive; disabling the flag preserves choices and meal data.
+  New HTML only applies to newly sent widgets. Never start polling to check the UI; the owner does the Telegram check.
 
 - **Every behaviour change gets a test.** Unit tests next to the code in `src/core/*.test.ts`; whole-bot scenarios in
   `src/bot/bot.test.ts` (fake Telegram API, scripted model — add the parser output for new phrases to `SCRIPT`).

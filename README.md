@@ -6,6 +6,7 @@ A Telegram bot that counts calories, protein, fat and carbs (КБЖУ) from plai
 The model only parses the text and picks a food from the database matches — code computes every number.
 
 Project rules, architecture and how to make changes: [AGENTS.md](AGENTS.md).
+The optional meal-card UI boundary and Telegram widget protocol: [docs/meal-ui.md](docs/meal-ui.md).
 
 ## Features
 
@@ -53,6 +54,7 @@ OPENROUTER_API_KEY=sk-or-...
 TELEGRAM_BOT_TOKEN=...
 ADMIN_TELEGRAM_ID=...        # if missing, the bot prints it in reply to /start
 # optional: KBJU_MODEL, LIMIT_PER_DAY (50), LIMIT_PER_MINUTE (5)
+# optional: KBJU_MEAL_UI=text (default) or widget (enable user-selectable cards)
 ```
 
 ```bash
@@ -60,11 +62,51 @@ bun run bot      # the bot on this machine (long polling); Ctrl-C stops it. Neve
 bun test         # all tests, free, ~1 s
 ```
 
+### Optional widget cards
+
+After stopping the running bot, the owner can try `KBJU_MEAL_UI=widget bun run bot`.
+With the flag enabled, every approved user can choose Plain text or Cards in `/profile` → Meal display.
+The choice is saved per user. Everyone, including the admin, keeps plain text until explicitly choosing Cards.
+The flag only makes that choice available. Use `KBJU_MEAL_UI=text bun run bot` to force text without erasing preferences.
+Startup adds two nullable user columns for the choice and invitation history; existing meals are unchanged.
+
+Before the next successful food calculation result (`log` or `info`), a user with no explicit display choice receives one optional
+invitation explaining cards, ordinary-message input and how to switch back in `/profile`. The calculation continues
+without waiting for a choice. Commands, weight updates, editing and onboarding do not trigger it. An atomic claim
+prevents repeat invitations, including after restart or a failed delivery. No startup broadcast is sent.
+The admin receives the same one-time invitation and uses the same opt-in rules as everyone else.
+
+Widget cards show every displayed ingredient's amount, calories and protein/fat/carbs before any tap.
+They target six ingredients per page; unusually long names can require smaller pages to fit Telegram's state limit.
+Tap a product for its actions. Amounts and macros are entered in the normal chat, with instructions in the card's
+caption; the same widget is updated after input. Calculations, macro previews, ownership checks and undo use
+the existing editor. Saved-product management, onboarding, recipe setup and day/week summaries keep their text UI.
+Meal actions are native Telegram buttons below the card. They remain visible when a product is selected;
+the total, macros and daily progress stay inside the HTML. Only ingredient editing uses controls inside the widget.
+
+Display mode is changed only in `/profile` → Meal display; widgets have no text-mode switch.
+For a client without widget support, select Plain text in the profile and reopen the meal from `/today`.
+If a widget API operation
+fails or its data exceeds Telegram's limits, the editor uses a text card. After disabling the flag, old widget actions
+open one text card instead of executing the requested edit. Subsequent clicks on that retired widget are ignored,
+including after restart. Legacy text buttons follow the same one-time transition and are removed when the widget updates.
+Already sent HTML cannot be replaced; future layout changes
+apply to new widget messages. See the [UI specification](docs/meal-ui.md) for the protocol and removal steps.
+
+The automated tests use a fake Telegram API. The actual Telegram client's layout and gestures must be checked by
+the owner after restarting; the agent never starts another polling instance.
+
 Telegram requests have a 15-second deadline; polling holds for up to 10 seconds before reconnecting.
+While processing ordinary messages for an onboarded user, the bot renews the typing indicator and shows one quiet
+progress notice after 8 seconds. It removes the notice after the result or error. Fast replies, profile/today commands
+and onboarding do not add progress messages. Feedback requests have a separate 2-second deadline and cannot block
+the calculation; late progress messages are cleaned up as well. This changes feedback, not model latency or update ordering.
 Button acknowledgements have a separate 2-second deadline. An expired or failed acknowledgement does not cancel
 the action, which still checks entry ownership and revision. Slow handlers (3 seconds or more) are recorded in
 the admin's problem history with total duration and time spent on each Telegram API method, without request payloads.
 Polling network failures are logged separately in the terminal.
+Unexpected editor failures are recorded in the same admin history with the operation, error type and problem input;
+ordinary input validation and stale-edit conflicts are not technical failures. Raw provider errors are not exposed.
 
 The food database `data/foods.sqlite` is in the repository. To rebuild it: `bun run build:db` (downloads ~210 MB of
 source tables once). The bot picks up the new database at its next start.

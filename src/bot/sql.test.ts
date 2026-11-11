@@ -39,3 +39,20 @@ test("saving unit weight preserves per-unit values until new per-100-g values re
     expect(replaced.units).toEqual([{ key: "piece", grams: 30 }]);
   } finally { db.close(); }
 });
+
+test("meal UI migration preserves existing users and meals, preferences and invitation history", async () => {
+  const db = new Database(":memory:"); const sql = bunSql(db);
+  try {
+    await sql.exec(SCHEMA.replace(/^  meal_ui(?:_offer_at)? .+\n/gm, ""));
+    await sql.run("INSERT INTO users (id,lang,status,created_at) VALUES (2,'en','approved',100)");
+    await sql.run("INSERT INTO meals (user_id,day,created_at,text,items,kcal,protein,fat,carbs,fiber) VALUES (2,'2026-11-08',100,'shrimp','[]',135,30,1.5,0,0)");
+    await migrate(sql); await migrate(sql);
+    const store = createStore(sql), user = (await store.getUser(2))!;
+    expect(user).toMatchObject({ lang: "en", status: "approved", meal_ui: null, meal_ui_offer_at: null });
+    expect((await store.getMeal(1))!.total.kcal).toBe(135);
+    await store.updateUser(2, { meal_ui: "widget", meal_ui_offer_at: 200 });
+    await migrate(sql);
+    expect(await store.getUser(2)).toMatchObject({ meal_ui: "widget", meal_ui_offer_at: 200 });
+    expect(await store.claimMealUiOffer(2, 300)).toBe(false);
+  } finally { db.close(); }
+});
