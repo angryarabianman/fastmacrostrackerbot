@@ -73,7 +73,8 @@ A non-free model in any eval needs `--paid` — and the owner's OK first (see Mo
   is «Считать по общей базе» / «Считать по моим данным».
 - **Recipes** (a pasted recipe) are never logged on their own: the bot shows the whole batch, asks how many servings it
   made, saves the dish per serving and offers to log some. A serving's kcal are exact even if nobody weighs it.
-- **Spices** are one item «Специи»; foods under 20 kcal each are shown together as «Мелочи» (still counted).
+- **Spices** are one item «Специи». All foods, including low-calorie ingredients, are shown in their original order
+  without a separate group for small items.
 - **Norm** is a range, the same every day (±5 % on a 50 kcal grid, or the user's own). The day starts at 4 am local time.
   There are no free or cheat days (they were removed on purpose).
 - **Telegram formatting:** HTML only; no `<pre>` (Telegram shows it as a code block with a copy button). Emoji are chosen

@@ -121,7 +121,7 @@ Object.assign(SCRIPT, {
   }),
 });
 
-// ---- pasted recipes and small things ----
+// ---- pasted recipes and spices ----
 const CINNABON = "Синнабоны на 12 штук\nМука 600 г\nМолоко 235 г\nСахар 110 г\nМасло 90 г\nСоль 4 г\nВыпекать 30 минут при 180";
 const SYRNIKI = "Творог 500 г\nМука 40 г\nСоль\nОбжарить с двух сторон";
 Object.assign(SCRIPT, {
@@ -1089,15 +1089,15 @@ describe("food", () => {
       expect((db.query("SELECT pending_input FROM users WHERE id = ?").get(FRIEND) as { pending_input: string | null }).pending_input).toBeNull();
     });
 
-    test("small things are shown together as «Мелочи» and still counted", async () => {
+    test("low-calorie foods stay in ingredient order and spices stay one item", async () => {
       const card = last(await say(FRIEND, "курица 100г, соль перец паприка, лук, чеснок, картошка"));
-      expect(card.text).toContain("<b>Мелочи</b>");
-      expect(card.text).toContain("<b>Чеснок</b>");
-      expect(card.text).toContain("<b>Специи</b>");
-      expect(card.text).toContain("<b>Лук</b>");
-      expect(card.text).toContain("<b>Картофель</b>");
+      expect(card.text).not.toContain("Мелочи");
       const meal = db.query("SELECT items FROM meals WHERE user_id = ? ORDER BY id DESC LIMIT 1").get(FRIEND) as { items: string };
-      expect(JSON.parse(meal.items)).toHaveLength(5);
+      const items = JSON.parse(meal.items) as MealItem[];
+      expect(items).toHaveLength(5);
+      expect(items.filter((i) => i.label === "Специи")).toHaveLength(1);
+      const displayed = [...card.text!.matchAll(/<b>([^<]+)<\/b> · (?:≈)?\d+ (?:г|шт)/g)].map((m) => m[1]);
+      expect(displayed).toEqual(items.map((i) => i.label));
     });
   });
 

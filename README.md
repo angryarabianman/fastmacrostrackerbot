@@ -10,7 +10,7 @@ Project rules, architecture and how to make changes: [AGENTS.md](AGENTS.md).
 ## Features
 
 - **Logging food in free text**, Russian or English, typos included. A card with macros per food and the day's total.
-  Every ingredient is visible, including small items grouped under «Мелочи». A «КБЖУ на 100 г» / «КБЖУ на порцию» switch changes
+  Every ingredient is visible in its original order, including low-calorie foods. A «КБЖУ на 100 г» / «КБЖУ на порцию» switch changes
   all ingredient values without changing the consumed total.
 - **Questions without logging:** «сколько ккал в 100г гречки?», «а в шаурме сколько?» — with a «Записать» button.
 - **Corrections:** «курица была 250», «не рис а гречка», «забыл добавить соус 20г», or the «Изменить» button.

@@ -75,30 +75,6 @@ export function itemBlock(lang: Lang, i: MealItem, per100 = false): string {
   );
 }
 
-/** Foods below this many kcal each (spices, garlic, a few leaves) are shown together as «Мелочи». */
-export const MINOR_KCAL = 20;
-
-/**
- * Splits off the small things when there are at least two of them next to a real food, so a card reads
- * "курица + картошка + сыр + мелочи". They stay separate items and count in the totals.
- */
-export function splitMinor(items: MealItem[]): { main: MealItem[]; minor: MealItem[] } {
-  const minor = items.filter((i) => itemTotal(i).kcal < MINOR_KCAL);
-  if (minor.length < 2 || minor.length === items.length) return { main: items, minor: [] };
-  return { main: items.filter((i) => !minor.includes(i)), minor };
-}
-
-const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-
-function sumOf(items: MealItem[]): Nutrients {
-  const z = { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 };
-  for (const i of items) {
-    const n = itemTotal(i);
-    z.kcal += n.kcal; z.protein += n.protein; z.fat += n.fat; z.carbs += n.carbs; z.fiber += n.fiber ?? 0;
-  }
-  return z;
-}
-
 function cardHeader(lang: Lang, kind: CardKind, time?: string): string {
   const t = texts(lang);
   if (kind === "info" || !time) return `🔎 <b>${t.info}</b>`;
@@ -109,11 +85,10 @@ function cardHeader(lang: Lang, kind: CardKind, time?: string): string {
 
 export function mealCard(lang: Lang, kind: CardKind, items: MealItem[], total: Nutrients, time?: string, per100 = false): string {
   const t = texts(lang);
-  const { main, minor } = splitMinor(items);
   const parts = [
     cardHeader(lang, kind, time),
     ...(per100 ? [`<i>${t.editor.modePer100}</i>`] : []),
-    [...main.map((i) => itemBlock(lang, i, per100)), ...(minor.length ? [`<b>${t.minor}</b>\n\n${minor.map((i) => itemBlock(lang, i, per100)).join("\n\n")}`] : [])].join("\n\n"),
+    items.map((i) => itemBlock(lang, i, per100)).join("\n\n"),
   ];
   if (items.length > 1 || items.some((i) => i.components?.length) || kind !== "info") {
     parts.push(`<blockquote><b>${t.total}: ${num(lang, total.kcal)} ${t.kcal}</b>\n${macrosLine(lang, total)}</blockquote>`);
@@ -130,13 +105,8 @@ export function recipeCard(lang: Lang, name: string | null, items: MealItem[], t
   const t = texts(lang);
   const grams = cookedGrams ?? items.reduce((a, i) => a + i.grams, 0);
   const approx = items.some(isEstimate) ? "≈" : "";
-  const { main, minor } = splitMinor(items);
   const line = (i: MealItem) => `${esc(i.label)} · ${amountText(lang, i)} · ${isEstimate(i) ? "≈" : ""}${num(lang, itemTotal(i).kcal)} ${t.kcal}`;
-  const lines = main.map(line);
-  if (minor.length) {
-    const kcal = Math.round(sumOf(minor).kcal);
-    lines.push(`${t.minor}: ${esc(minor.map((i) => lowerFirst(i.label)).join(", "))} · ${num(lang, kcal)} ${t.kcal}`);
-  }
+  const lines = items.map(line);
   return [
     `📖 <b>${name ? t.recipeTitle(esc(name)) : t.recipeNoName}</b>`,
     `${t.recipeWhole} · ${num(lang, Math.round(grams))} ${t.g}\n<b>${approx}${num(lang, total.kcal)} ${t.kcal}</b> · ${macrosLine(lang, total)}`,

@@ -205,7 +205,6 @@ const ru = {
   dishSavedPortions: (name: string, n: number, grams: string, kcal: string, macros: string) =>
     `💾 Сохранил блюдо «${name}»: ${n} порц. по ${grams} г.\nОдна порция — <b>${kcal} ккал</b> · ${macros}.\n` +
     `Потом пиши, например, <i>${name}, 2 шт</i> — запишу.`,
-  minor: "Мелочи",
   recipeTitle: (name: string) => `Рецепт: ${name}`,
   recipeNoName: "Рецепт",
   recipeWhole: "На весь рецепт",
@@ -496,7 +495,6 @@ const en: Dict = {
   dishSavedPortions: (name, n, grams, kcal, macros) =>
     `💾 Saved the dish “${name}”: ${n} servings of ${grams} g.\nOne serving is <b>${kcal} kcal</b> · ${macros}.\n` +
     `Later just write, e.g., <i>${name}, 2 pcs</i> and I'll log it.`,
-  minor: "Small stuff",
   recipeTitle: (name) => `Recipe: ${name}`,
   recipeNoName: "Recipe",
   recipeWhole: "Whole recipe",
